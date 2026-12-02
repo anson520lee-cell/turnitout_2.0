@@ -108,7 +108,7 @@ export function DailyReportCard({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const resetIn = useResetIn();
-  const used = status.mode === "account" && status.remaining <= 0;
+  const used = status.mode === "account" && !status.unlimited && status.remaining <= 0;
   const unlimited = status.mode === "account" && status.unlimited;
 
   async function startFree(text: string) {
@@ -134,7 +134,7 @@ export function DailyReportCard({
     setOpen(true);
   }
   const resetLabel = used && resetIn ? `Available in ${resetIn} · midnight Hong Kong time` : "Resets at midnight Hong Kong time";
-  const available = unlimited ? "∞" : used ? "00" : "01";
+  const available = unlimited ? "∞" : String(status.mode === "account" ? Math.max(0, status.remaining) : freeReport.dailyLimit).padStart(2, "0");
   const passBody = pass && <>
     <span className={styles.ticketBody}>
       <span className={styles.ticketOverline}><span className={styles.statusDot} />{used ? "Used today" : unlimited ? "Owner allowance" : "Daily allowance"}</span>
@@ -154,7 +154,7 @@ export function DailyReportCard({
 
   return (
     <>
-      {pass ? <section className={styles.allowance} id="daily-free-report" aria-label="Daily free report">
+      {pass ? <section className={cn(styles.allowance, className)} id="daily-free-report" aria-label="Daily free report">
         {used ? <Link href={paidHref} className={styles.ticket} data-press="" data-used="" aria-label="Get a full report">{passBody}</Link> :
           <button type="button" className={styles.ticket} data-press="" onClick={openDaily} aria-label="Use today’s free report">{passBody}</button>}
         <div className={styles.reset}>
