@@ -4,6 +4,7 @@ import { BillingView } from "@/components/billing/billing-view";
 import { TopUpPanel } from "@/components/billing/top-up-panel";
 import { requireUser } from "@/lib/auth/session";
 import { getCreditBalance, listCreditTopups, listCreditTransactions } from "@/lib/credits";
+import { bep20 } from "@/config/bep20";
 import { topupReference } from "@/config/payments";
 import { acceptsNewCryptoPayments, availableCoins, coinMinimums } from "@/lib/payments/nowpayments";
 import { topUp } from "@/config/pricing";
@@ -22,9 +23,9 @@ async function getCryptoCoins() {
     .sort((a, b) => (a.minUsd ?? Infinity) - (b.minUsd ?? Infinity));
 }
 
-async function TopUpMethods({ userId, initialUsd }: { userId: string; initialUsd?: number }) {
+async function TopUpMethods({ userId, initialUsd, crypto }: { userId: string; initialUsd?: number; crypto: boolean }) {
   const [cryptoCoins, fakeClaim] = await Promise.all([getCryptoCoins(), markedFake(userId)]);
-  return <TopUpPanel instantCredit={!fakeClaim} stripe={false} reference={topupReference(userId)} initialUsd={initialUsd} cryptoCoins={cryptoCoins} />;
+  return <TopUpPanel instantCredit={!fakeClaim} stripe={false} reference={topupReference(userId)} initialUsd={initialUsd} initialMethod={crypto ? bep20.method : undefined} cryptoCoins={cryptoCoins} />;
 }
 
 export default async function BillingPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -39,7 +40,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   ]);
   const cryptoByTopup = new Map((cryptoRows ?? []).map((r) => [r.topup_id as string, r.id as string]));
   const need = Number(Array.isArray(sp.need) ? sp.need[0] : sp.need);
-  const initialUsd = Number.isInteger(need) && need >= topUp.minUsd && need <= topUp.maxUsd ? need : undefined;
+  const initialUsd = Number.isInteger(need) && need >= topUp.minOtherUsd && need <= topUp.maxUsd ? need : undefined;
   const checkout = Array.isArray(sp.checkout) ? sp.checkout[0] : sp.checkout;
 
   return (
@@ -51,7 +52,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       checkout={checkout}
       topUp={
         <Suspense fallback={<p role="status" className="text-sm text-fg-muted">Loading payment methods…</p>}>
-          <TopUpMethods userId={user.id} initialUsd={initialUsd} />
+          <TopUpMethods userId={user.id} initialUsd={initialUsd} crypto={sp.method === bep20.method} />
         </Suspense>
       }
     />

@@ -8,6 +8,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
 import { notifyOwner } from "@/lib/notify";
 import { isPayFirstTopupMethod, paymentMethodLabel } from "@/config/payments";
+import { bep20 } from "@/config/bep20";
+import { checkBep20Receipt } from "@/lib/payments/bep20";
 import { formatUSD } from "@/config/pricing";
 import { uuid } from "@/lib/validation/schemas";
 import { shortId } from "@/lib/utils";
@@ -23,6 +25,7 @@ interface TopupRow {
   method: string;
   status: string;
   reviewed_by: string | null;
+  payer_reference: string | null;
 }
 
 async function loadTopup(id: string): Promise<TopupRow | null> {
@@ -30,7 +33,7 @@ async function loadTopup(id: string): Promise<TopupRow | null> {
   const db = createAdminClient();
   const { data } = await db
     .from("credit_topups")
-    .select("id,user_id,usd,amount,method,status,reviewed_by")
+    .select("id,user_id,usd,amount,method,status,reviewed_by,payer_reference")
     .eq("id", id)
     .maybeSingle<TopupRow>();
   return data;
@@ -49,12 +52,16 @@ function refresh() {
 }
 
 /** The admin found the payment: credit the account (one transaction, safe to call twice). */
-export async function confirmTopup(topupId: string): Promise<Result> {
+export async function confirmTopup(topupId: string, payerMatched = false): Promise<Result> {
   const admin = await assertAdmin();
   const top = await loadTopup(topupId);
   if (!top) return { ok: false, message: "Top-up not found." };
   if (top.status !== "pending" && top.status !== "awaiting_payment") return { ok: false, message: "This top-up has already been handled." };
   const db = createAdminClient();
+  if (top.method === bep20.method) {
+    const issue = await checkBep20Receipt(top.payer_reference, top.usd, payerMatched);
+    if (issue) return { ok: false, message: issue };
+  }
   const { data, error } = await db.rpc("credit_confirm_topup", { p_topup: top.id, p_reviewer: admin.id, p_provider_ref: null });
   if (error) return { ok: false, message: "Couldn't add the credits. Nothing was changed; try again." };
   if (typeof data === "number" && data < 0) return { ok: false, message: "This top-up has already been handled." };

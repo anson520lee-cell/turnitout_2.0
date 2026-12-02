@@ -1,5 +1,6 @@
 import { Bitcoin, CircleDollarSign, Coins, CreditCard, Landmark, Smartphone, Wallet, type LucideIcon } from "lucide-react";
 import { enabledManualPayments, isCryptoMethod, type ManualPaymentMethod } from "@/config/payments";
+import { bep20 } from "@/config/bep20";
 import { cn } from "@/lib/utils";
 
 /** Generic icons only: no payment-brand logos. */
@@ -9,6 +10,7 @@ export const methodIcons: Record<ManualPaymentMethod | "card", LucideIcon> = {
   paypal: Wallet,
   bank_transfer: Landmark,
   usdt: CircleDollarSign,
+  usdt_bep20: CircleDollarSign,
   usdc: Coins,
   bitcoin: Bitcoin,
   card: CreditCard,
@@ -24,8 +26,8 @@ export function PaymentMethodStrip({ className, showCrypto = true }: { className
   const methods = [
     ...(showCrypto ? crypto : []),
     ...enabledManualPayments()
-      .filter((m) => !isCryptoMethod(m.id))
-      .map((m) => ({ label: m.label, Icon: methodIcons[m.id] })),
+      .filter(m => m.id === bep20.method || !isCryptoMethod(m.id))
+      .map((m) => ({ label: m.id === bep20.method ? "Crypto · USDT (BEP20)" : m.label, Icon: methodIcons[m.id] })),
   ];
   return (
     <div className={cn("flex flex-wrap items-center gap-2 text-[12px] text-fg-subtle", className)}>

@@ -72,11 +72,14 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   // Pay just this order (Alipay): the exact price, no top-up, when credits don't cover the order. Credits on the account
   // are used first and Alipay pays only the rest. It pops up by itself straight after Get report.
   const enoughCredits = shortfall === 0;
-  const directMethod = unpaid && order.price > 0 && !enoughCredits ? directPayMethods()[0] ?? null : null;
+  const eligible = unpaid && order.price > 0 ? directPayMethods() : [];
+  const directMethod = !enoughCredits ? eligible.find(m => m.id === "alipay") : null;
+  const cryptoMethod = eligible.find(m => m.id === "usdt_bep20");
   // The report starts as soon as the transaction number is sent, unless this account sent a fake one before
   // (then Alipay isn't offered).
   const payFirst = directMethod ? await payFirstFor(order.user_id) : "now";
-  const direct = payFirst === "blocked" ? null : directMethod;
+  const direct = (payFirst !== "blocked" && directMethod) || cryptoMethod;
+  const applied = enoughCredits ? 0 : balance;
   // Credits already taken for a payment that is being checked.
   const held = pendingClaim ? await creditsHeldFor(order.id) : 0;
   const autoOpenDirect = sp.created === "1" && !enoughCredits && !rejectedClaim;
@@ -201,7 +204,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
                   </FormMessage>
                 </div>
               )}
-              {directMethod && !direct && (
+              {directMethod && payFirst === "blocked" && (
                 <div className="mt-5">
                   <FormMessage tone="info">
                     {directMethod.label} payment isn&rsquo;t available for this account because an earlier transaction number couldn&rsquo;t be found. Please pay with credits or contact support.
@@ -213,11 +216,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
                   <DirectPay
                     orderId={order.id}
                     methodId={direct.id}
-                    price={order.price - balance * 100}
-                    useCredits={balance}
+                    alternativeId={direct.id === "alipay" ? cryptoMethod?.id : undefined}
+                    price={order.price - applied * 100}
+                    useCredits={applied}
                     reference={reference}
                     report={screeningOrder}
-                    primary
+                    primary={!enoughCredits}
                     autoOpen={autoOpenDirect}
                     startsNow={payFirst === "now"}
                   />
@@ -244,9 +248,9 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
               <p className="flex gap-2 px-1 text-[12px] leading-relaxed text-fg-subtle">
                 <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                 {direct
-                  ? balance > 0
-                    ? `Your credits are used first and ${direct.label} pays the rest. Or top up on the Billing & Credits page and pay with credits.`
-                    : `Pay just this order with ${direct.label}, or with credits from the Billing & Credits page.`
+                  ? applied > 0
+                    ? "Your credits cover part of the price. Choose a payment method for the remainder."
+                    : "Pay the exact price shown, or use credits from your balance."
                   : enoughCredits
                     ? "You have enough credits for this order: press Pay to start."
                     : "Orders are paid with credits. Top up on the Billing & Credits page, then come back to pay."}

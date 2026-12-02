@@ -10,6 +10,7 @@ import { isStripeConfigured, newCryptoPaymentsPaused } from "@/lib/env";
 import { acceptsNewCryptoPayments, availableCoins, coinMinUsd, createPayment } from "@/lib/payments/nowpayments";
 import { acceptsClaims, claimReference, isCryptoMethod, isPayFirstTopupMethod, MANUAL_PAYMENT_METHODS, manualAmountText, manualPayments } from "@/config/payments";
 import { formatUSD, topUp, topUpAmountError, topUpCurrency, usdToCredits } from "@/config/pricing";
+import { bep20, bep20TopupError, hashHint, isBep20Hash } from "@/config/bep20";
 import { audit } from "@/lib/audit";
 import { notifyOwner } from "@/lib/notify";
 import { appUrl, shortId } from "@/lib/utils";
@@ -117,9 +118,13 @@ export async function submitTopupClaim(usd: number, method: string, reference: s
   const parsed = claimInput.safeParse({ usd: Number(usd), method, reference });
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the payment details." };
   const v = parsed.data;
+  if (v.method === bep20.method) {
+    if (!isBep20Hash(v.reference)) return { ok: false, message: hashHint };
+    v.reference = v.reference.toLowerCase();
+  }
   const cfg = manualPayments[v.method];
   if (!acceptsClaims(cfg)) return { ok: false, message: "That payment method isn't available right now." };
-  const problem = amountProblem(v.usd, isCryptoMethod(v.method));
+  const problem = v.method === bep20.method ? bep20TopupError(v.usd) : amountProblem(v.usd, isCryptoMethod(v.method));
   if (problem) return { ok: false, message: problem };
   if (await tooManyOpen(user.id)) {
     return { ok: false, message: `You already have ${MAX_OPEN_TOPUPS} top-ups waiting to be confirmed. Please wait for those first.` };
@@ -188,6 +193,7 @@ export async function submitTopupClaim(usd: number, method: string, reference: s
     method: cfg.label,
     amount: manualAmountText(v.method, v.usd),
     credits: usdToCredits(v.usd),
+    ...(v.method === bep20.method ? { transaction: v.reference, check: appUrl() + "/admin" } : {}),
     email: user.email,
   });
   revalidatePath("/billing");

@@ -54,6 +54,7 @@ export const paymentClaimInput = z.object({
 
 export const claimReviewInput = z.object({
   claimId: z.string().uuid(),
+  payerMatched: z.boolean().optional(),
   note: z.string().trim().max(500, "Keep the note under 500 characters.").optional().default(""),
 });
 

@@ -3,7 +3,6 @@ import { DashboardPreview } from "@/components/landing/dashboard-preview";
 import { FalsePositives } from "@/components/landing/false-positives";
 import { PricingCards } from "@/components/landing/pricing-cards";
 import { PrivacySection } from "@/components/landing/privacy-section";
-import { IntegritySection } from "@/components/landing/integrity-section";
 import { FaqList } from "@/components/landing/faq-list";
 import { Container, SectionHeading } from "@/components/ui/section";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -21,7 +20,7 @@ import { NavigationLink as Link } from "@/components/ui/navigation-link";
  *    dashboard where you follow those steps.
  * 2. How to read the result: why genuine writing can still be flagged, then
  *    what each service costs.
- * 3. Reassurance and close: privacy controls, the integrity policy, FAQ, and
+ * 3. Reassurance and close: privacy controls, FAQ, and
  *    the final call to action.
  *
  * Kept off the homepage because they repeated a neighbour: the two service
@@ -59,7 +58,6 @@ export default function HomePage() {
         </Container>
       </section>
       <PrivacySection />
-      <IntegritySection />
       <section className="py-24 sm:py-32">
         <Container className="grid gap-12 lg:grid-cols-[1fr_1.6fr]">
           <SectionHeading

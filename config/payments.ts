@@ -9,9 +9,10 @@
  * Nothing here is secret: all of it is shown to paying customers.
  */
 
+import { bep20, usdtAmount } from "./bep20";
 import { CREDITS_PER_USD, priceUsd, toCredits } from "./pricing";
 
-export const MANUAL_PAYMENT_METHODS = ["alipay", "payme", "paypal", "bank_transfer", "usdt", "usdc", "bitcoin"] as const;
+export const MANUAL_PAYMENT_METHODS = ["alipay", "payme", "paypal", "bank_transfer", "usdt", "usdc", "bitcoin", "usdt_bep20"] as const;
 export type ManualPaymentMethod = (typeof MANUAL_PAYMENT_METHODS)[number];
 
 export interface PayeeDetail {
@@ -122,6 +123,25 @@ export const manualPayments: Record<ManualPaymentMethod, ManualPaymentConfig> = 
     referencePlaceholder: "e.g. CHAN TAI MAN / FPS ref FRN2026…",
   },
 
+  usdt_bep20: {
+    id: bep20.method,
+    label: "USDT (BEP20)",
+    short: "Pay with crypto on BNB Smart Chain.",
+    enabled: true,
+    payee: [
+      { label: "Network", value: bep20.network },
+      { label: "Wallet address", value: bep20.recipient, copy: true },
+    ],
+    qrImage: bep20.qr,
+    note: "Send USDT on BNB Smart Chain (BEP20). Your wallet or exchange may charge a separate network fee.",
+    steps: [
+      "Select USDT and the BEP20 network in your wallet or exchange.",
+      "Scan the address or copy it. Check that the recipient will receive the exact USDT amount shown.",
+      "Paste the transaction hash below and keep your withdrawal receipt so we can match the payment to your account.",
+    ],
+    referenceLabel: "BNB Smart Chain transaction hash",
+    referencePlaceholder: "0x…",
+  },
   usdt: {
     id: "usdt",
     label: "USDT",
@@ -221,6 +241,7 @@ export function hkdAmount(method: ManualPaymentConfig, usd: number): number | nu
 /** "US$10" or, for Alipay, "US$10 (HK$78)". Used in owner alerts and the admin list. */
 export function manualAmountText(methodId: string, usd: number): string {
   const usdText = `US$${usd.toLocaleString("en-US")}`;
+  if (methodId === bep20.method) return usdtAmount(usd) + " (" + usdText + ")";
   if (!isManualPaymentMethod(methodId)) return usdText;
   const hkd = hkdAmount(manualPayments[methodId], usd);
   return hkd === null ? usdText : `${usdText} (HK$${hkd.toLocaleString("en-HK")})`;
@@ -232,7 +253,7 @@ export function manualAmountText(methodId: string, usd: number): string {
  * customer pays exactly that order's price, to the cent (e.g. US$0.38 for a
  * 3,000-character report), and an admin confirms it like a top-up.
  */
-export const DIRECT_PAY_METHODS = ["alipay"] as const satisfies readonly ManualPaymentMethod[];
+export const DIRECT_PAY_METHODS = ["alipay", bep20.method] as const satisfies readonly ManualPaymentMethod[];
 
 export function isDirectPayMethod(v: string): boolean {
   return (DIRECT_PAY_METHODS as readonly string[]).includes(v);
@@ -278,6 +299,7 @@ export function orderAmountParts(methodId: string, priceCents: number): { main: 
   const credits = toCredits(priceCents);
   const creditText = `${credits.toLocaleString("en-US")} ${credits === 1 ? "credit" : "credits"}`;
   const usd = formatMoney("US$", priceUsd(priceCents));
+  if (methodId === bep20.method) return { main: usdtAmount(priceUsd(priceCents)), sub: usd + " · " + creditText };
   const hkd = isManualPaymentMethod(methodId) ? orderPayAmount(manualPayments[methodId], priceCents).hkd : null;
   return hkd !== null ? { main: formatMoney("HK$", hkd), sub: `${usd} · ${creditText}` } : { main: usd, sub: creditText };
 }
@@ -289,7 +311,7 @@ export function orderAmountText(methodId: string, priceCents: number): string {
 }
 
 /** Methods where the customer may pick any amount (min US$10): the crypto ones. */
-export const CRYPTO_METHODS = ["usdt", "usdc", "bitcoin"] as const;
+export const CRYPTO_METHODS = ["usdt", "usdc", "bitcoin", bep20.method] as const;
 
 export function isCryptoMethod(v: string): boolean {
   return (CRYPTO_METHODS as readonly string[]).includes(v);

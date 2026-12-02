@@ -4,9 +4,12 @@ import Image from "next/image";
 import { ExternalLink, QrCode } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Field, FormMessage, Input } from "@/components/ui/field";
+import { Bep20Transfer } from "./bep20-transfer";
 import { CopyValue } from "./copy-value";
 import { claimReference, acceptsClaims, isPlaceholder, type ManualPaymentConfig } from "@/config/payments";
 import { cn } from "@/lib/utils";
+import { bep20, hashHint, isBep20Hash } from "@/config/bep20";
+import { brand } from "@/config/app";
 import { track } from "@/lib/analytics";
 
 /** The payee's QR image in a lit frame, or a tidy placeholder when the image isn't there yet. */
@@ -15,7 +18,7 @@ function QrFrame({ method }: { method: ManualPaymentConfig }) {
   const show = method.qrImage && !failed;
   return (
     <div data-tilt="10" className="glass-strong relative mx-auto w-[184px] self-start rounded-2xl p-3.5">
-      <div data-pop className="relative aspect-square overflow-hidden rounded-xl bg-white/[0.03]">
+      <div data-pop="" className="relative aspect-square overflow-hidden rounded-xl bg-white/[0.03]">
         {show ? (
           <>
             <Image
@@ -65,6 +68,7 @@ export function ManualMethod({
   disabled,
   submit,
   onSubmitted,
+  onSubmittingChange,
   confirmNote = "We check every payment by hand. Your credits are added as soon as it\u2019s confirmed.",
   submitLabel,
 }: {
@@ -80,6 +84,7 @@ export function ManualMethod({
   submit: (method: string, reference: string) => Promise<{ ok: true; credited?: boolean } | { ok: false; message: string }>;
   /** `credited` is true when the credits were added straight away (checked afterwards). */
   onSubmitted: (credited?: boolean) => void;
+  onSubmittingChange?: (busy: boolean) => void;
   /** The line under the submit button: what happens once the payment is confirmed. */
   confirmNote?: string;
   /** the submit button's text (default: submit for confirmation) */
@@ -92,7 +97,8 @@ export function ManualMethod({
   const claimsOpen = acceptsClaims(method);
 
   return (
-    <div>
+    <div style={method.id === bep20.method ? { containerType: "inline-size" } : undefined}>
+      {method.id === bep20.method ? <Bep20Transfer amount={amountLabel} numeric={amountCopy} equivalent={amountSub} reference={reference} /> :
       <div className="grid gap-6 sm:grid-cols-[200px_1fr]">
         <QrFrame method={method} />
         <div className="min-w-0">
@@ -139,21 +145,29 @@ export function ManualMethod({
             ))}
           </ol>
         </div>
-      </div>
+      </div>}
 
+      {method.id === bep20.method && <p className="mt-3 text-[12px] text-fg-muted">
+        To match your transfer, send your wallet or exchange receipt from your account email with this reference.{" "}
+        <a href={`mailto:${brand.supportEmail}?subject=${encodeURIComponent("USDT payment " + reference)}`} className="link-line text-accent">Send receipt to support</a>
+      </p>}
       <form
         className="mt-6 border-t border-[var(--line)] pt-5"
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
+          if (disabled || pending || !claimsOpen) return;
           setError(null);
           const ref = payer.trim();
+          if (method.id === bep20.method && !isBep20Hash(ref)) return setError(hashHint);
           if (ref.length < claimReference.min) return setError("Enter your payment reference so we can find your payment.");
+          onSubmittingChange?.(true);
           start(async () => {
             const res = await submit(method.id, ref).catch(() => ({
               ok: false as const,
               message: "We couldn't reach the server. Check your connection and try again.",
             }));
+            onSubmittingChange?.(false);
             if (!res.ok) return setError(res.message);
             track("payment_claim_submitted", { method: method.id });
             onSubmitted(res.credited);
@@ -167,7 +181,7 @@ export function ManualMethod({
             </FormMessage>
           </div>
         )}
-        <Field label={`After paying: ${method.referenceLabel}`} htmlFor={`payer-${method.id}`} hint="We use this to find your payment. It is never shown to anyone else.">
+        <Field label={`After paying: ${method.referenceLabel}`} htmlFor={`payer-${method.id}`} hint={method.id === bep20.method ? "Paste the public transaction hash from your wallet or withdrawal history." : "We use this to find your payment. It is never shown to anyone else."}>
           <Input
             id={`payer-${method.id}`}
             value={payer}

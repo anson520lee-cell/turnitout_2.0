@@ -1,64 +1,47 @@
+import { ArrowRight } from "lucide-react";
+import { buttonClasses } from "@/components/ui/button";
+import { Headline } from "@/components/ui/headline";
 import { NavigationLink as Link } from "@/components/ui/navigation-link";
-import { ArrowRight, FileCheck2 } from "lucide-react";
-import { Container, SectionHeading } from "@/components/ui/section";
-import { Build } from "@/components/motion/reveal";
+import { Container } from "@/components/ui/section";
 import { freeReport } from "@/config/app";
-import { reportFromLabel, reportRangeLabel, reportRateLabel, reportService, serviceLabels } from "@/config/services";
+import { reportFromLabel, reportRangeLabel } from "@/config/services";
+import { sampleReport } from "@/lib/auto-report/sample";
+import { ParagraphAtlas } from "./paragraph-atlas";
+import styles from "./paragraph-atlas.module.css";
 
-const specs = [
-  { k: "Free", v: `${freeReport.dailyLimit} report a day, up to ${freeReport.maxChars.toLocaleString("en-HK")} characters` },
-  { k: "Price", v: `${reportFromLabel}, ${reportRateLabel.charAt(0).toLowerCase()}${reportRateLabel.slice(1)}` },
-  { k: "Length", v: reportRangeLabel },
-  { k: "Ready", v: "In a few minutes, while you watch a live scan" },
-];
+const heroButtonSize = "max-sm:h-11 max-sm:px-5 max-sm:text-[14px]";
 
-/**
- * The one service, as one object: a card that builds in as a 1px outline,
- * with its facts on hairline rows. The whole card is the link to the report
- * form; it lifts in three beats on hover and sinks when pressed.
- */
 export function CoreServices() {
   return (
-    <section id="services" className="py-24 sm:py-32">
+    <section id="services" className={styles.section} aria-labelledby="service-heading">
       <Container>
-        <SectionHeading
-          eyebrow="Our service"
-          title="One service:"
-          outline="the AI-writing risk report."
-          body="An automatic AI-writing risk report on your own text. Your first report each day is free."
-        />
-        <Build r={24} className="mx-auto mt-14 max-w-5xl">
-          <Link href="/services/screening" data-tilt="" data-press className="svc glass-strong group rounded-[24px]">
-            <div className="svc-main">
-              <div className="flex items-center justify-between gap-3">
-                <span className="svc-icon">
-                  <FileCheck2 className="size-5" strokeWidth={1.5} aria-hidden />
-                </span>
-                <span className="svc-tag">Automatic · a few minutes</span>
-              </div>
-              <h3 className="mt-7 text-[22px] font-semibold tracking-tight sm:text-[26px]">{serviceLabels[reportService]}</h3>
-              <p className="mt-3 text-[14.5px] leading-relaxed text-fg-muted">
-                Paste your text and press Enter. Every sentence and paragraph is read, and you get an overall level, a map of your text, the sentences to look at again and grammar
-                spots, with a PDF to download.
-              </p>
-              <span className="svc-go">
-                Get report
-                <ArrowRight className="size-4" aria-hidden />
-              </span>
+        <div className={styles.spread}>
+          <header className={styles.intro}>
+            <p className={styles.kicker}>Our service</p>
+            <Headline as="h1" id="service-heading" size="page" intro solid="AI-writing" outline="risk report." />
+            <p className={styles.lede}>
+              See where your writing might be misread. Explore the risk level of each paragraph,
+              then open the sentence notes to see the reasoning.
+            </p>
+            <div className={styles.actions}>
+              <Link href="/services/screening" className={buttonClasses("primary", "lg", heroButtonSize)}>
+                Get report <ArrowRight className="size-4 transition-transform group-hover/btn:translate-x-0.5" aria-hidden />
+              </Link>
+              <Link href="/sample-report" className={buttonClasses("secondary", "lg", heroButtonSize)}>
+                Sample report
+              </Link>
             </div>
-            <dl className="svc-specs">
-              {specs.map((s, i) => (
-                <div key={s.k} className="svc-spec">
-                  <dt>
-                    <span className="nav-idx">{String(i + 1).padStart(2, "0")}</span>
-                    {s.k}
-                  </dt>
-                  <dd>{s.v}</dd>
-                </div>
-              ))}
-            </dl>
-          </Link>
-        </Build>
+          </header>
+          <ParagraphAtlas paragraphs={sampleReport.paragraphs.map(p => ({
+            number: p.p, level: p.risk, sentenceLevels: p.sentences.map(s => s.risk),
+            quote: (p.sentences.find(s => s.risk === p.risk) ?? p.sentences[0]).text,
+          }))} />
+        </div>
+        <dl className={styles.facts}>
+          <div><dt>Daily allowance</dt><dd>One free report</dd><small>Up to {freeReport.maxChars.toLocaleString("en-HK")} characters</small></div>
+          <div><dt>Paid reports</dt><dd>{reportFromLabel}</dd><small>{reportRangeLabel}</small></div>
+          <div><dt>Delivery</dt><dd>A few minutes</dd><small>Live scan and downloadable PDF</small></div>
+        </dl>
       </Container>
     </section>
   );

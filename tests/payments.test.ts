@@ -40,7 +40,7 @@ test("One order paid directly by Alipay costs its exact price, with no top-up mi
   const a = manualPayments.alipay;
   assert.ok(isDirectPayMethod("alipay"));
   assert.equal(isDirectPayMethod("paypal"), false);
-  assert.deepEqual(directPayMethods().map((m) => m.id), ["alipay"]);
+  assert.deepEqual(directPayMethods().map((m) => m.id), ["alipay", "usdt_bep20"]);
   // 2 credits (the smallest report): US$0.25 = HK$1.95.
   assert.deepEqual(orderPayAmount(a, reportPrice(1500)), { usd: 0.25, hkd: 1.95 });
   // 3,000 characters = 3 credits = US$0.375: shown as US$0.38, HK$ from the exact amount.

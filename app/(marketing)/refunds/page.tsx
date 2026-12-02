@@ -21,13 +21,13 @@ export default function RefundsPage() {
         <p>
           Services are paid for with credits. You buy credits in US dollars ({CREDITS_PER_USD} credits = US$1) using the payment methods shown on the Billing &amp; Credits page.
           Credits do not expire and are tied to your account. You can also pay for one order
-          directly by Alipay, at that order&rsquo;s exact price, without buying credits.
+          directly by Alipay or BEP20 USDT, at that order&rsquo;s exact price, without buying credits.
         </p>
 
         <h2>2. If we can&rsquo;t deliver</h2>
         <p>
           If we cannot complete a paid report (for example, the document can&rsquo;t be processed),
-          the credits for that order go back to your balance in full (an order paid directly by Alipay gets the credits its
+          the credits for that order go back to your balance in full (an order paid directly by Alipay or BEP20 USDT gets the credits its
           price was worth). For reports this happens automatically. You can also ask for them as a refund of the top-up (see 4).
         </p>
 
@@ -62,7 +62,7 @@ export default function RefundsPage() {
             difference; if you sent more, we credit the extra.
           </li>
           <li>
-            <strong>Payment not showing.</strong> Crypto payments are usually confirmed automatically within minutes (Bitcoin can take longer while the network
+            <strong>Payment not showing.</strong> Direct BEP20 USDT payments are checked against the chain and your receipt. Provider-processed crypto payments are usually confirmed automatically within minutes (Bitcoin can take longer while the network
             confirms it); PayPal and Alipay payments are checked by hand. If nothing has happened after a working day, contact us with your reference.
           </li>
         </ul>

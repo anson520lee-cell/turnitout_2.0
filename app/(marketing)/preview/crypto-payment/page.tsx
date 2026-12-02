@@ -57,7 +57,7 @@ export default async function CryptoPreview({ searchParams }: { searchParams: Pr
         {sp.view === "checkout" ? (
           <Card strong className="p-5 sm:p-6">
             <h2 className="text-[15px] font-semibold">Top up</h2>
-            <div className="mt-5"><TopUpPanel stripe={false} reference="ZP-SAMPLE01" cryptoCoins={[...COINS]} /></div>
+            <div className="mt-5"><TopUpPanel preview stripe={false} reference="ZP-SAMPLE01" cryptoCoins={[...COINS]} /></div>
           </Card>
         ) : (
           <CryptoPaymentView initial={data} qr={qr} poll={false} />

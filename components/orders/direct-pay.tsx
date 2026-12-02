@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ManualMethod } from "./payment-panel";
 import { submitPaymentClaim } from "@/app/actions/orders";
+import { bep20, usdtAmount } from "@/config/bep20";
 import { formatMoney, manualPayments, orderPayAmount, type ManualPaymentMethod } from "@/config/payments";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
@@ -22,16 +23,20 @@ import { track } from "@/lib/analytics";
 export function DirectPay({
   orderId,
   methodId,
+  alternativeId,
+  preview = false,
   price,
   reference,
   report,
   primary,
   autoOpen,
   useCredits = 0,
-  startsNow = true,
+  startsNow: instant = true,
 }: {
   orderId: string;
   methodId: ManualPaymentMethod;
+  alternativeId?: ManualPaymentMethod;
+  preview?: boolean;
   /** the part of the order's price paid with Alipay, in cents (100 = 1 credit): the price minus useCredits */
   price: number;
   reference: string;
@@ -46,13 +51,18 @@ export function DirectPay({
   startsNow?: boolean;
 }) {
   const router = useRouter();
-  const method = manualPayments[methodId];
+  const [picked, setPicked] = useState(methodId);
+  const method = manualPayments[picked === alternativeId ? picked : methodId];
+  const crypto = method.id === bep20.method;
+  const startsNow = !crypto && instant;
   const { usd, hkd } = orderPayAmount(method, price);
+  const [submitting, setSubmitting] = useState(false);
   const [open, setOpen] = useState(autoOpen);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const reduceMotion = useReducedMotion();
   const usdText = formatMoney("US$", usd);
-  const mainText = hkd !== null ? formatMoney("HK$", hkd) : usdText;
+  const mainText = crypto ? usdtAmount(usd) : hkd !== null ? formatMoney("HK$", hkd) : usdText;
   const creditsText = `${useCredits} credit${useCredits === 1 ? "" : "s"}`;
   const isAre = useCredits === 1 ? "is" : "are";
   const priceNote = useCredits > 0
@@ -69,9 +79,22 @@ export function DirectPay({
   const close = () => {
     setOpen(false);
     // Don't pop up again on a reload once the customer has closed it.
-    if (autoOpen && window.location.search.includes("created=1")) window.history.replaceState(null, "", window.location.pathname);
+    const url = new URL(window.location.href);
+    if (autoOpen && url.searchParams.get("created") === "1") {
+      url.searchParams.delete("created");
+      window.history.replaceState(window.history.state, "", url);
+    }
   };
 
+  const methodPicker = alternativeId && (
+    <div role="group" aria-label="Choose payment method" className="mb-3 flex flex-wrap gap-2">
+      {[methodId, alternativeId].map(id => <button type="button" key={id} disabled={submitting} aria-pressed={method.id === id}
+        onClick={() => setPicked(id)}
+        className="rounded-full border border-[var(--line-strong)] px-3 py-2 text-[13px] text-fg-muted aria-pressed:border-accent/60 aria-pressed:bg-accent/10 aria-pressed:text-fg">
+        {id === bep20.method ? "Pay with crypto" : manualPayments[id].label}
+      </button>)}
+    </div>
+  );
   return (
     <>
       <div
@@ -80,6 +103,7 @@ export function DirectPay({
           primary ? "border-accent/40 bg-accent/[0.07] shadow-[0_0_0_1px_rgb(91_140_255/0.15),0_20px_50px_-30px_rgb(91_140_255/0.6)]" : "border-[var(--line)] bg-ink-900/40",
         )}
       >
+        {methodPicker}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-[14px] font-semibold">
@@ -89,7 +113,7 @@ export function DirectPay({
           </div>
           <p className="text-right">
             <span className="text-2xl font-semibold tracking-tight">{mainText}</span>
-            {hkd !== null && <span className="block font-mono text-[11.5px] text-fg-subtle">= {usdText}</span>}
+            {(crypto || hkd !== null) && <span className="block font-mono text-[11.5px] text-fg-subtle">= {usdText}</span>}
             {useCredits > 0 && <span className="block font-mono text-[11.5px] text-fg-subtle">+ {creditsText} from your balance</span>}
           </p>
         </div>
@@ -102,7 +126,7 @@ export function DirectPay({
             setOpen(true);
           }}
         >
-          Pay {mainText} with {method.label} <ArrowRight className="size-4" />
+          {crypto ? "Pay with crypto · " + mainText : "Pay " + mainText + " with " + method.label} <ArrowRight className="size-4" />
         </Button>
       </div>
 
@@ -111,23 +135,23 @@ export function DirectPay({
         aria-labelledby={titleId}
         onCancel={(e) => {
           e.preventDefault();
-          close();
+          if (!submitting) close();
         }}
         onClose={() => {
           if (open) close();
         }}
         onClick={(e) => {
-          if (e.target === dialogRef.current) close();
+          if (e.target === dialogRef.current && !submitting) close();
         }}
-        className="m-auto max-h-[calc(100dvh-16px)] w-[min(680px,calc(100vw-24px))] max-w-none overflow-y-auto overscroll-contain bg-transparent p-0 text-fg backdrop:bg-ink-950/70 backdrop:backdrop-blur-md"
+        className="mx-auto mb-auto mt-[clamp(8px,4dvh,36px)] max-h-[calc(100dvh-clamp(8px,4dvh,36px)-8px)] [scrollbar-gutter:stable] w-[min(680px,calc(100vw-24px))] max-w-none overflow-y-auto overscroll-contain bg-transparent p-0 text-fg backdrop:bg-ink-950/70 backdrop:backdrop-blur-md"
       >
         <AnimatePresence>
           {open && (
             <motion.div
-              initial={{ opacity: 0, y: 24, rotateX: 14, scale: 0.96 }}
+              initial={reduceMotion ? false : { opacity: 0, y: 16, scale: 0.985 }}
               animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.98 }}
-              transition={{ type: "spring", stiffness: 260, damping: 26 }}
+              exit={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 8, scale: 0.99 }}
+              transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 340, damping: 34 }}
               style={{ transformPerspective: 1200 }}
               className="glass-strong no-cursor-light noise relative overflow-hidden rounded-3xl"
             >
@@ -135,20 +159,13 @@ export function DirectPay({
               <div className="relative flex items-start justify-between gap-4 px-5 pt-5 sm:px-7 sm:pt-6">
                 <div>
                   <h2 id={titleId} className="text-[18px] font-semibold tracking-tight">
-                    Pay {mainText} with {method.label}
+                    Pay for this {report ? "report" : "order"}
                   </h2>
-                  <p className="mt-1 text-[13px] text-fg-muted">
-                    {useCredits > 0
-                      ? `Your ${creditsText} ${isAre} used first; ${mainText}${hkd !== null ? ` (${usdText})` : ""} is the rest of this ${report ? "report" : "order"}'s price. `
-                      : `${hkd !== null ? `${mainText} = ${usdText}, ` : ""}the exact price of this ${report ? "report" : "order"}. `}
-                    {startsNow
-                      ? report ? "Your report starts as soon as you send the transaction number." : "Your order joins the queue as soon as you send the transaction number."
-                      : report ? "Your report starts as soon as we confirm the payment." : "Your order joins the queue as soon as we confirm the payment."}
-                  </p>
                 </div>
                 <button
                   type="button"
                   onClick={close}
+                  disabled={submitting}
                   aria-label="Close"
                   className="grid size-8 shrink-0 place-items-center rounded-lg text-fg-subtle transition hover:bg-white/[0.06] hover:text-fg"
                 >
@@ -156,14 +173,25 @@ export function DirectPay({
                 </button>
               </div>
               <div className="relative px-5 pb-5 pt-5 sm:px-7 sm:pb-7">
+                {methodPicker}
+                  <p className="mb-4 text-[13px] text-fg-muted">
+                    {useCredits > 0
+                      ? `Your ${creditsText} ${isAre} used first; ${mainText}${hkd !== null ? ` (${usdText})` : ""} is the rest of this ${report ? "report" : "order"}'s price. `
+                      : `${hkd !== null ? `${mainText} = ${usdText}, ` : ""}the exact price of this ${report ? "report" : "order"}. `}
+                    {startsNow
+                      ? report ? "Your report starts as soon as you send the transaction number." : "Your order joins the queue as soon as you send the transaction number."
+                      : report ? "Your report starts as soon as we confirm the payment." : "Your order joins the queue as soon as we confirm the payment."}
+                  </p>
                 <ManualMethod
+                  key={method.id}
                   method={method}
                   amountLabel={mainText}
                   amountCopy={String(hkd ?? usd)}
-                  amountSub={hkd !== null ? `= ${usdText}` : undefined}
+                  amountSub={crypto || hkd !== null ? `= ${usdText}` : undefined}
                   reference={reference}
-                  disabled={false}
-                  submit={(m, ref) => submitPaymentClaim(orderId, m, ref, useCredits)}
+                  disabled={submitting}
+                  onSubmittingChange={setSubmitting}
+                  submit={(m, ref) => preview ? Promise.resolve({ ok: false, message: "Preview only. No payment was submitted." }) : submitPaymentClaim(orderId, m, ref, useCredits, usd)}
                   onSubmitted={() => {
                     track("direct_pay_submitted", { method: method.id });
                     close();
@@ -171,7 +199,7 @@ export function DirectPay({
                   }}
                   submitLabel={startsNow ? (report ? "I’ve paid · start my report" : "I’ve paid · start my order") : undefined}
                   confirmNote={
-                    startsNow
+                    crypto ? "We check the transfer and match your receipt before starting this order." : startsNow
                       ? "We check every payment against our Alipay records afterwards. Accounts that send a wrong or made-up number can no longer pay by Alipay."
                       : report
                         ? "Your earlier Alipay payment is still being checked, so this one is checked by hand first. Keep this page open and your report starts here by itself once it’s confirmed."

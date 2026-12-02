@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PROTECTED = ["/dashboard", "/orders", "/reports/new", "/settings", "/admin"];
+const PROTECTED = ["/dashboard", "/orders", "/reports/new", "/billing", "/settings", "/admin"];
 
 function needsAuth(url: Pick<URL, "pathname" | "searchParams">): boolean {
   const path = url.pathname;

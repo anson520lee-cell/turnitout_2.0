@@ -56,9 +56,9 @@ export async function adminMetrics() {
   const payRows = (payments.data ?? []) as unknown as { amount: number; provider: string; provider_payment_id: string; order_id: string; orders: { status: string } | null }[];
   const claimIds = payRows.map((p) => p.provider_payment_id).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   const { data: claimRows } = claimIds.length
-    ? await db.from("payment_claims").select("id,status").in("id", claimIds)
-    : { data: [] as { id: string; status: string }[] };
-  const claimStatus = new Map((claimRows ?? []).map((c) => [c.id as string, c.status as string]));
+    ? await db.from("payment_claims").select("id,status,amount").in("id", claimIds)
+    : { data: [] as { id: string; status: string; amount: number }[] };
+  const claimsById = new Map((claimRows ?? []).map(c => [c.id as string, c]));
   // A cancelled order whose price went back to the customer as site credits: the money stayed with us.
   const cancelledIds = payRows.filter((p) => p.orders?.status === "cancelled").map((p) => p.order_id);
   const { data: refundRows } = cancelledIds.length
@@ -75,7 +75,8 @@ export async function adminMetrics() {
       provider: p.provider,
       amount: p.amount,
       orderStatus: p.orders?.status ?? "cancelled",
-      claimStatus: claimStatus.get(p.provider_payment_id) ?? null,
+      claimStatus: claimsById.get(p.provider_payment_id)?.status ?? null,
+      claimAmount: claimsById.get(p.provider_payment_id)?.amount,
       refundedToCredits: refundedOrders.has(p.order_id),
     })),
   );

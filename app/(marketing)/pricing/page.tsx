@@ -40,7 +40,7 @@ export default function PricingPage() {
               <h2 className="doc-card-title">How reports are priced</h2>
               <p className="mt-3">
                 {reportRateLabel}, rounded up to the next {reportPricing.blockChars.toLocaleString("en-HK")}. {reportMinimumLabel}. {reportCycleLabel}. For texts of {reportRangeLabel}. Spaces count; runs of
-                spaces and line breaks count once. You see the exact price before you pay, and you can pay just that one report by Alipay (no top-up, no minimum) or use credits. A new report after you revise is a new order.
+                spaces and line breaks count once. You see the exact price before you pay, and you can pay just that one report by Alipay or BEP20 USDT (no top-up, no minimum) or use credits. A new report after you revise is a new order.
               </p>
               <p className="mt-3">
                 <span className="font-medium text-fg">Writing Refinement</span> is an optional add-on after a finished report: it rewrites each flagged sentence to bring the AI score down, re-checked by the same detector, with what still reads as AI rewritten again. A suggestion may change what a sentence says (numbers, names, quotations and citations are kept), and you choose which to use. It costs {rewritePricing.multiple} times the regular full-length report price and is charged only when suggestions are made. It does not change your report and does not guarantee any result in any checker.
@@ -68,7 +68,7 @@ export default function PricingPage() {
               </p>
               <h2 className="doc-card-title">How credits work</h2>
               <p className="mt-3">
-                1 credit = HK$1. Larger top-ups get bonus credits: {topUpBonusTiers.slice().reverse().map((t) => `US$${t.minUsd}+ → +${t.percent}%`).join(", ")}. The Billing & Credits page shows the available top-up methods. Alipay top-ups are added as soon as you send the transaction number (we check the payment afterwards). PayPal top-ups are added after we confirm them by hand. Credits can be used on any report.
+                1 credit = HK$1. Larger top-ups get bonus credits: {topUpBonusTiers.slice().reverse().map((t) => `US$${t.minUsd}+ → +${t.percent}%`).join(", ")}. You can also top up using USDT on BNB Smart Chain (BEP20), at 1 USDT per US dollar. Alipay top-ups are added as soon as you send the transaction number (we check the payment afterwards). PayPal top-ups are added after we confirm them by hand. Credits can be used on any report.
               </p>
             </div>
           </Build>

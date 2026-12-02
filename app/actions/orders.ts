@@ -4,8 +4,9 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { billableChars, currency, formatCredits, reportPrice, screeningPrice, toCredits } from "@/config/pricing";
+import { billableChars, currency, formatCredits, priceUsd, reportPrice, screeningPrice, toCredits } from "@/config/pricing";
 import { reportService, serviceLabels } from "@/config/services";
+import { bep20, hashHint, isBep20Hash } from "@/config/bep20";
 import { acceptsClaims, isDirectPayMethod, manualPayments, orderAmountText } from "@/config/payments";
 import { freeReport, uploads } from "@/config/app";
 import { ipHash } from "@/lib/network";
@@ -483,7 +484,7 @@ async function balanceOf(userId: string): Promise<number> {
  * was marked fake can't pay orders by Alipay. A claim rejected before its
  * order started gives the credits back.
  */
-export async function submitPaymentClaim(orderId: string, method: string, reference: string, useCredits = 0): Promise<{ ok: true; started: boolean } | Fail> {
+export async function submitPaymentClaim(orderId: string, method: string, reference: string, useCredits = 0, quotedUsd?: number): Promise<{ ok: true; started: boolean } | Fail> {
   const user = await getSessionUser();
   if (!user) return { ok: false, message: "Please sign in again." };
   const parsed = paymentClaimInput.safeParse({ orderId, method, reference });
@@ -500,17 +501,23 @@ export async function submitPaymentClaim(orderId: string, method: string, refere
   if (await hasPendingClaim(found.id)) {
     return { ok: false, message: "You've already reported a payment for this order. We're confirming it now." };
   }
-  const payFirst = await payFirstFor(user.id);
+  const crypto = v.method === bep20.method;
+  if (crypto) {
+    if (!isBep20Hash(v.reference)) return { ok: false, message: hashHint };
+    v.reference = v.reference.toLowerCase();
+  }
+  const payFirst = crypto ? "review" : await payFirstFor(user.id);
   if (payFirst === "blocked") return { ok: false, message: BLOCKED_MESSAGE };
   // The claim is for the price shown in the popup: the current one, never an older stored price.
   const order = await repriceUnpaid(found);
   const price = toCredits(order.price);
   const balance = await balanceOf(user.id);
-  if (balance >= price) {
+  if (!crypto && balance >= price) {
     return { ok: false, message: "You have enough credits for this order, so it is paid with credits. Close this window and press Pay with credits." };
   }
   // Credits first, Alipay for the rest. The popup must have shown the same split.
-  const use = balance;
+  const use = crypto && balance >= price ? 0 : balance;
+  if (crypto && quotedUsd !== priceUsd((price - use) * 100)) return { ok: false, message: "The quoted amount changed. Refresh the order, or contact support if you already paid." };
   if (Number(useCredits) !== use) {
     revalidatePath(`/orders/${order.id}`);
     return {
@@ -522,6 +529,21 @@ export async function submitPaymentClaim(orderId: string, method: string, refere
   if (await referenceTaken(v.method, v.reference)) return { ok: false, message: DUPLICATE_REFERENCE };
 
   const db = createAdminClient();
+  if (crypto) {
+    const { data: claimId, error } = await db.rpc("submit_bep20_order_claim", {
+      p_user: user.id, p_order: order.id, p_price: order.price, p_use: use,
+      p_hash: v.reference, p_note: heldNote(order.id, manualPayments[v.method].label),
+    });
+    if (error?.code === "23505") return { ok: false, message: DUPLICATE_REFERENCE };
+    if (error || !claimId) return { ok: false, message: "We couldn't record this payment. Refresh the order and check its status before trying again." };
+    await audit("payment_claim_submitted", { actorId: user.id, orderId: order.id, detail: { claim: claimId, method: v.method, creditsUsed: use, started: false } });
+    notifyOwner("payment_submitted", { order: shortId(order.id), method: manualPayments[v.method].label,
+      amount: orderAmountText(v.method, (price-use)*100), transaction: v.reference, email: user.email, check: appUrl() + "/admin" });
+    revalidatePath(`/orders/${order.id}`);
+    revalidatePath("/orders");
+    revalidatePath("/billing");
+    return { ok: true, started: false };
+  }
   if (use > 0) {
     const { data: tx } = await db.rpc("credit_spend", {
       p_user: user.id,
