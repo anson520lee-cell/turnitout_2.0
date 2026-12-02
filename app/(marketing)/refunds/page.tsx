@@ -19,8 +19,8 @@ export default function RefundsPage() {
       <ProseDoc>
         <h2>1. Credits</h2>
         <p>
-          Services are paid for with credits. You buy credits in US dollars ({CREDITS_PER_USD} credits = US$1) by PayPal, Alipay or
-          crypto (USDT, USDC or Bitcoin). Credits do not expire and are tied to your account. You can also pay for one order
+          Services are paid for with credits. You buy credits in US dollars ({CREDITS_PER_USD} credits = US$1) using the payment methods shown on the Billing &amp; Credits page.
+          Credits do not expire and are tied to your account. You can also pay for one order
           directly by Alipay, at that order&rsquo;s exact price, without buying credits.
         </p>
 

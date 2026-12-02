@@ -188,7 +188,7 @@ export function DailyReportCard({
                   </kbd>
                 </p>
                 {status.mode === "guest" && (
-                  <Link href="/reports/new" prefetch={false} className="text-[12px] text-fg-subtle underline-offset-4 hover:underline sm:text-right">
+                  <Link href="/reports/new" prefetch className="text-[12px] text-fg-subtle underline-offset-4 hover:underline sm:text-right">
                     Check your account allowance
                   </Link>
                 )}

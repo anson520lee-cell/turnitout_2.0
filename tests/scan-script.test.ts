@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stitchReport } from "../lib/auto-report/stitch";
-import { contextLine, flaggedPrefix, liveEstimate, lookaheadLine, ratingsBySentence, reviewerLines, quickScanDurationMs, scanDurationMs, scanPlan, scanPosition, thinkingLine, verifyLine } from "../lib/auto-report/scan-script";
+import { contextLine, lookaheadLine, ratingsBySentence, reportScanEndMs, reviewerLines, quickScanDurationMs, scanDurationMs, scanPlan, scanPosition, scanScore, thinkingLine, verifyLine } from "../lib/auto-report/scan-script";
+import { RateMeter } from "../components/reports/scan/rate-meter";
 
 const sentence = (n: number) => `This is sentence number ${n} of the sample, written to have a fair length.`;
 const paragraph = (start: number, count: number) => Array.from({ length: count }, (_, i) => sentence(start + i)).join(" ");
@@ -18,41 +19,20 @@ test("the scan numbers sentences the same way the report does", () => {
   assert.equal(plan.pieces, 1);
 });
 
-test("the live rate moves up and down with each sentence and lands exactly on the report's figure", () => {
-  const flags = ["- P1 S2 \"x\" | Risk: High | Signals 1: tidy", "- P2 S1 \"x\" | Risk: Medium | Signals 2: stock", "- P3 S6 \"x\" | Risk: High | Signals 3: list"];
-  const result = stitchReport(essay, [{ idx: 0, ok: true, truncated: false, report: answer(flags) }]);
-  const plan = scanPlan(essay);
-  const total = plan.sentences.length;
-  const prefix = flaggedPrefix(plan, ratingsBySentence(result));
-  const final = result.summary.flaggedShare;
-  assert.equal(liveEstimate(prefix, total, final, 1.5), null, "too little to show before two sentences are read");
-  assert.equal(liveEstimate(prefix, total, final, 2), 0.5, "sentence 2 is flagged: 1 of 2");
-  assert.equal(liveEstimate(prefix, total, final, 4), 0.25);
-  let prev = liveEstimate(prefix, total, final, 2)!;
-  let ups = 0;
-  let downs = 0;
-  for (let at = 2.01; at < total; at += 0.01) {
-    const v = liveEstimate(prefix, total, final, at)!;
-    assert.ok(Math.abs(v - prev) < 0.02, "moves smoothly, word by word");
-    if (v > prev + 1e-9) ups++;
-    if (v < prev - 1e-9) downs++;
-    prev = v;
+test("the scan readout and scrolling chart use the same whole-report score throughout", () => {
+  const result = stitchReport(essay, [{ idx: 0, ok: true, truncated: false, report: answer([]) }]);
+  result.summary.countedShare = 1;
+  result.summary.calibrated = .2949;
+  const meter = new RateMeter();
+  assert.equal(scanScore(null, 1), null);
+  meter.step({ score: scanScore(result, 0), done: false }, 0);
+  assert.equal(meter.cur, null);
+  for (const revealed of [1, 2, 5, 15]) {
+    meter.step({ score: scanScore(result, revealed), done: revealed === 15 }, revealed * 250);
+    assert.equal(meter.cur, 1);
   }
-  assert.ok(ups > 0 && downs > 0, "goes both ways");
-  assert.ok(Math.abs(prev - final) < 0.02);
-  assert.equal(liveEstimate(prefix, total, final, total), final);
-  assert.equal(Math.round(final * 100), 20);
-});
-
-test("with counted sentences the live rate counts only those and lands on the counted share", () => {
-  const flags = ["- P1 S2 \"x\" | Risk: High | Signals 1: tidy", "- P2 S1 \"x\" | Risk: Medium | Signals 2: stock", "- P3 S6 \"x\" | Risk: Medium | Signals 8: predictable"];
-  const result = stitchReport(essay, [{ idx: 0, ok: true, truncated: false, report: answer(flags) }]);
-  const plan = scanPlan(essay);
-  const total = plan.sentences.length;
-  const prefix = flaggedPrefix(plan, ratingsBySentence(result), true);
-  assert.equal(prefix[total], 2, "the Medium sentence citing only signal 2 is not counted");
-  assert.equal(liveEstimate(prefix, total, result.summary.countedShare!, total), result.summary.countedShare);
-  assert.equal(result.summary.countedShare, 2 / total);
+  assert.deepEqual(meter.points.map(point => point.v), Array(4).fill(1));
+  assert.equal(meter.settled, true);
 });
 
 test("scan logs point at the text but never say how it is judged", () => {
@@ -75,6 +55,14 @@ test("scan length: a fixed rate per character, no floor or cap", () => {
   assert.equal(scanDurationMs(20_000), 280_000);
   assert.equal(quickScanDurationMs(2_000), 8_000);
   assert.equal(quickScanDurationMs(200), 800);
+});
+
+test("report playback always reserves time for Sol and grows with the work or the reading length", () => {
+  assert.equal(reportScanEndMs({ chars: 500, pieces: 1 }), 140_000);
+  assert.equal(reportScanEndMs({ chars: 5_000, pieces: 2 }), 140_000);
+  assert.equal(reportScanEndMs({ chars: 8_000, pieces: 6 }), 140_000);
+  assert.equal(reportScanEndMs({ chars: 8_000, pieces: 7 }), 225_000);
+  assert.equal(reportScanEndMs({ chars: 20_000, pieces: 6 }), 304_000);
 });
 
 test("scan position walks through the sentences in order", () => {

@@ -4,6 +4,7 @@ import { DailyReportCard, type DailyReportStatus } from "@/components/orders/dai
 import { ReportRequest } from "@/components/orders/report-request";
 import { Badge } from "@/components/ui/badge";
 import { reportService, serviceLabels } from "@/config/services";
+import { newCryptoPaymentsPaused } from "@/lib/env";
 
 export function ScreeningRequest({ status, preview }: { status: DailyReportStatus; preview?: boolean }) {
   return (
@@ -23,7 +24,7 @@ export function ScreeningRequest({ status, preview }: { status: DailyReportStatu
         }
       />
       <DailyReportCard status={status} paidHref="#paid-report" preview={preview} className="mb-6" />
-      <ReportRequest preview={preview} />
+      <ReportRequest preview={preview} showCrypto={!newCryptoPaymentsPaused()} />
     </>
   );
 }

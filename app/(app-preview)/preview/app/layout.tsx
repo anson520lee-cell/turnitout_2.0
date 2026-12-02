@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function AppPreviewLayout({ children }: LayoutProps<"/preview/app">) {
   // Only on preview deployments: the live site has the real app, and its top-up panel should not appear under a made-up account.
-  if (process.env.VERCEL_ENV === "production") notFound();
+  if (process.env.VERCEL_ENV === "production" || process.env.APP_DEPLOYMENT_ENV === "production") notFound();
   return (
     <div className="relative min-h-dvh lg:flex">
       <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(50%_40%_at_70%_0%,rgb(91_140_255/0.08),transparent_70%)]" />

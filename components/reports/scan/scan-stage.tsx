@@ -12,7 +12,7 @@ import {
   type LogLine,
   type ScanPlan,
 } from "@/lib/auto-report/scan-script";
-import { scoreBasis, type AutoReportResult, type Level, type ReportSentence } from "@/lib/auto-report/stitch";
+import { reportOverall, type AutoReportResult, type Level, type ReportSentence } from "@/lib/auto-report/stitch";
 import { cn } from "@/lib/utils";
 import { RatePanel, TERMS, Terminal, type TermId, type TermLine } from "./scan-panels";
 import type { RateMeter } from "./rate-meter";
@@ -46,7 +46,7 @@ export function ScanStage({
   within,
   revealed,
   meter,
-  estimate,
+  score,
   elapsedMs,
   reduce,
   done,
@@ -62,8 +62,8 @@ export function ScanStage({
   /** Sentences whose rating is shown, from the start. */
   revealed: number;
   meter: RateMeter;
-  /** The real live estimate, or null before the first rating is shown. */
-  estimate: number | null;
+  /** The report's score, or null before the first rating is shown. */
+  score: number | null;
   elapsedMs: number;
   reduce: boolean;
   done: boolean;
@@ -227,15 +227,13 @@ export function ScanStage({
 
   const rateProps = {
     meter,
-    estimate: estimate ?? 0,
-    ready: estimate !== null,
+    band: score !== null && result ? reportOverall(result.summary) : null,
     final: done,
     scanned: ratings ? Math.min(revealed, total) : 0,
     total,
     high: counts.high,
     medium: counts.medium,
     uncertain: counts.uncertain,
-    curve: result ? scoreBasis(result.summary).curve : undefined,
   };
 
   const terminalFor = (id: TermId, mobile = false) => {

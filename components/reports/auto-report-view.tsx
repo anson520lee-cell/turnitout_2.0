@@ -52,12 +52,11 @@ function Stat({ title, value, of, sub }: { title: string; value: string; of?: st
   );
 }
 
-function ParagraphCard({ para, scored, weighted, confirmed }: { para: ReportParagraph; scored: boolean;
-  weighted: boolean; confirmed: ReadonlySet<number> }) {
+function ParagraphCard({ para, scored }: { para: ReportParagraph; scored: boolean }) {
   const flagged = para.sentences.filter((s) => s.risk !== "low");
   const share = paragraphShare(para);
-  const supporting = (s: ReportSentence) => scored && isFlagged(s.risk) && !s.counts && !confirmed.has(s.n);
-  const note = weighted ? "Contributes at a lower weight" : "not counted in the AI score";
+  const supporting = (s: ReportSentence) => scored && isFlagged(s.risk) && !s.counts;
+  const note = "Does not count toward the AI score";
   return (
     <Card id={`para-${para.p}`} className="rp-para relative scroll-mt-24 overflow-hidden p-5 sm:p-6 print:break-inside-avoid">
       <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px] opacity-80", rail[para.risk])} />
@@ -142,8 +141,6 @@ export function AutoReportView({ title, finishedAt, result, rewrite, rewriteDemo
   const score = reportScore(summary);
   const scorePct = Math.round(score * 100);
   const scored = summary.counted !== undefined;
-  const weighted = result.calibration?.weighted !== undefined;
-  const confirmed = new Set(result.calibration?.confirmed ?? []);
   const clear = Math.max(0, summary.sentences - flagged);
   const lowOnly = Math.max(0, summary.sentences - flagged - summary.uncertain);
   const overall = reportOverall(summary);
@@ -187,7 +184,7 @@ export function AutoReportView({ title, finishedAt, result, rewrite, rewriteDemo
           <div>
             <p className="text-[15px] leading-relaxed text-fg">
               <span className="font-semibold">AI score {scorePct}%</span>. {flaggedPct}% of sentences were flagged ({flagged} of {summary.sentences})
-              {scored && !weighted && <>, and {summary.counted} of them count toward the score</>}. The overall band is{" "}
+              {scored && <>, and {summary.counted} of them count toward the score</>}. The overall band is{" "}
               <span className="font-semibold">{text.title}</span>. {text.line}
             </p>
             <div className="rp-stats mt-4">
@@ -201,10 +198,8 @@ export function AutoReportView({ title, finishedAt, result, rewrite, rewriteDemo
               <Stat title="Sections read" value={String(pieces.reviewed)} of={`of ${pieces.total}`} sub={`${pct(pieces.reviewed, pieces.total)}% covered`} />
             </div>
             <p className="mt-3 text-[12px] leading-relaxed text-fg-subtle">
-              {weighted
-                ? "Every High or Medium flag contributes. Common wording and unconfirmed patterns carry less weight. A higher band needs stronger support across the draft."
-                : scored
-                ? "The AI score comes from the share of sentences that count: every High sentence, and the Medium sentences whose reasons point to a template structure, predictable wording or stock plain-style moves. Other Medium sentences are shown, lighter, for you to check, but not counted. On a curve: below 40% of the sentences counted it leans toward 0%, above 40% toward 100%."
+              {scored
+                ? "The AI score uses the share of sentences with qualifying evidence. Flags shown with lighter highlighting appear for review. The scoring curve leans toward 0% below a 40% counted share and toward 100% above it."
                 : "The AI score comes from the share of sentences marked High or Medium, on a curve: below 60% of the sentences flagged it leans toward 0%, above 60% toward 100%."}{" "}
               It is not the chance that AI wrote your text, and it is not a Turnitin score. Formal, tidy writing such as exam essays and academic prose can score high even when a person wrote every word, so a high score is a reason to check your own sentences, not proof that AI was used.
             </p>
@@ -308,7 +303,7 @@ export function AutoReportView({ title, finishedAt, result, rewrite, rewriteDemo
         <h3 className="section-eyebrow px-1 print:text-[#3a4258]">
           <span>Paragraph by paragraph</span>
         </h3>
-        {paragraphs.map((p) => <ParagraphCard key={p.p} para={p} scored={scored} weighted={weighted} confirmed={confirmed} />)}
+        {paragraphs.map((p) => <ParagraphCard key={p.p} para={p} scored={scored} />)}
       </div>
 
       {grammar.length > 0 && (

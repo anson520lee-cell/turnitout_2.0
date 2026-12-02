@@ -2,7 +2,7 @@ import { z } from "zod";
 import { chunkSentences } from "@/lib/chunking";
 import { DRAFT_GUARD } from "@/lib/local-model/prompts";
 import { splitReviewSentences, type Sentence } from "@/lib/recheck";
-import { assembleReport, PIECE_SIZE, type AutoReportResult, type PieceRead, type Signal8Mode } from "./stitch";
+import { assembleReport, PIECE_SIZE, reportScore, type AutoReportResult, type PieceRead, type Signal8Mode } from "./stitch";
 
 export const REVIEW_FORMAT = 1 as const;
 
@@ -60,6 +60,14 @@ export function legacyReviewRubric(prompt: string): string {
   if (!prompt.trimEnd().endsWith(RESPONSE_CONTRACT)) return prompt;
   const index = prompt.lastIndexOf("\n\n" + DRAFT_GUARD + "\n\n");
   return index < 0 ? prompt : prompt.slice(0, index);
+}
+
+/** A low-scoring draft with substantive evidence in at least three distinct paragraphs. */
+export function needsWholeDraftReview(report: AutoReportResult): boolean {
+  if (reportScore(report.summary) >= .3) return false;
+  return report.paragraphs.filter((paragraph) => paragraph.sentences.some((sentence) => sentence.counts && (
+    sentence.risk === "high" || sentence.signals?.includes(7) || sentence.signals?.includes(9)
+  ))).length >= 3;
 }
 
 export function reviewInput(piece: ReviewPiece): string {

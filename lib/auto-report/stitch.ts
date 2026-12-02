@@ -48,7 +48,7 @@ export interface GrammarNote {
 }
 
 export interface AutoReportSummary {
-  /** Final calibrated score (0 to 1) for versioned reports only. */
+  /** Legacy value stored before calibration was removed. */
   calibrated?: number;
   words: number;
   sentences: number;
@@ -68,6 +68,7 @@ export interface AutoReportSummary {
 }
 
 export interface AutoReportResult {
+  /** Legacy metadata stored before calibration was removed. */
   calibration?: { version: string; confirmed: number[]; weighted?: { previousScore: number; weakShare: number } };
   version: 1;
   /** Stable sentence IDs and a validated response per piece. Absent on older reports. */
@@ -172,17 +173,23 @@ export function scoreBasis(summary: Pick<AutoReportSummary, "flaggedShare" | "co
 }
 
 /** A report's AI score, 0 to 1. */
-export function reportScore(summary: Pick<AutoReportSummary, "flaggedShare" | "countedShare" | "calibrated">): number {
-  if (summary.calibrated !== undefined) return summary.calibrated;
+export function reportScore(summary: Pick<AutoReportSummary, "flaggedShare" | "countedShare">): number {
   const { share, curve } = scoreBasis(summary);
   return aiScore(share, curve);
 }
 
 /** A report's overall band, on the same basis as its score. */
-export function reportOverall(summary: Pick<AutoReportSummary, "flaggedShare" | "countedShare" | "calibrated">): Overall {
+export function reportOverall(summary: Pick<AutoReportSummary, "flaggedShare" | "countedShare">): Overall {
   const score = reportScore(summary);
   if (score >= SCORE_BANDS.elevated) return "elevated";
   return score >= SCORE_BANDS.moderate ? "moderate" : "low";
+}
+
+/** Reuse the original sentence evidence when returning or copying an older report. */
+export function withoutReportCalibration(report: AutoReportResult): AutoReportResult {
+  if (report.calibration === undefined && report.summary.calibrated === undefined) return report;
+  const { calibration, summary: { calibrated, ...summary }, ...rest } = report;
+  return { ...rest, summary: { ...summary, overall: reportOverall(summary) } };
 }
 
 const toLevel = (r: Risk | undefined): Level => (r === "high" || r === "medium" || r === "uncertain" ? r : "low");

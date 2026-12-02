@@ -2,16 +2,16 @@ import "server-only";
 import { sseEvents } from "@/lib/sse";
 
 /**
- * OpenAI, called from the server only. OPENAI_API_KEY never reaches the
+ * The writing provider is called from the server only. Credentials never reach the
  * browser, and neither the text sent nor the provider's raw errors are logged
  * or shown to users: callers get a short generic message.
  *
- * Model and reasoning effort: the owner's choice on /admin/prompt wins, then
- * OPENAI_MODEL / OPENAI_REASONING_EFFORT in Vercel, then the defaults below.
+ * The deployment selects the provider. The owner's compatible model choice on
+ * /admin/prompt takes precedence over that provider's defaults.
  */
 
-const COMPLETIONS_URL = "https://api.openai.com/v1/chat/completions";
-const DEFAULT_MODEL = "gpt-6-luna";
+const OPENAI_COMPLETIONS_URL = "https://api.openai.com/v1/chat/completions";
+const DEEPSEEK_COMPLETIONS_URL = "https://api.deepseek.com/chat/completions";
 const DEFAULT_EFFORT = "low" as const;
 const TIMEOUT_MS = 55_000; // two attempts must fit in the scan-feedback route's 120 s limit
 
@@ -25,38 +25,71 @@ export class WritingModelError extends Error {
   }
 }
 
+export function writingModelProvider(): "OpenAI" | "DeepSeek" {
+  return process.env.WRITING_MODEL_PROVIDER === "deepseek" ? "DeepSeek" : "OpenAI";
+}
+
+function writingModelKey(): string | undefined {
+  return (writingModelProvider() === "DeepSeek" ? process.env.DEEPSEEK_API_KEY : process.env.OPENAI_API_KEY)?.trim();
+}
+
 export function writingModelEnabled(): boolean {
-  return Boolean(process.env.OPENAI_API_KEY?.trim());
+  return Boolean(writingModelKey());
 }
 
 export function defaultWritingModel(): string {
-  return process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL;
+  return writingModelProvider() === "DeepSeek"
+    ? process.env.DEEPSEEK_MODEL?.trim() || "deepseek-flash"
+    : process.env.OPENAI_MODEL?.trim() || "gpt-6-luna";
+}
+
+export function modelMatchesWritingProvider(model: string): boolean {
+  return model.startsWith("deepseek-") === (writingModelProvider() === "DeepSeek");
 }
 
 type ChatBody = Record<string, unknown>;
 
 async function post(body: ChatBody, timeoutMs = TIMEOUT_MS): Promise<Response> {
-  return fetch(COMPLETIONS_URL, {
+  const url = writingModelProvider() === "DeepSeek" ? DEEPSEEK_COMPLETIONS_URL : OPENAI_COMPLETIONS_URL;
+  const response = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${process.env.OPENAI_API_KEY?.trim()}` },
+    headers: { "content-type": "application/json", authorization: `Bearer ${writingModelKey()}` },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
     cache: "no-store",
-    redirect: "error",
+    redirect: "manual",
   });
+  // Keep the bearer token at the selected provider's endpoint. Workers supports
+  // manual redirects, so reject them here before processing the response.
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel();
+    throw new WritingModelError(undefined, "network");
+  }
+  return response;
 }
 
 export const REASONING_EFFORTS = ["off", "low", "high", "max"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 export function defaultEffort(): ReasoningEffort {
-  const env = process.env.OPENAI_REASONING_EFFORT?.trim().toLowerCase();
+  const effort = writingModelProvider() === "DeepSeek" ? process.env.DEEPSEEK_REASONING_EFFORT : process.env.OPENAI_REASONING_EFFORT;
+  const env = effort?.trim().toLowerCase();
   return (REASONING_EFFORTS as readonly string[]).includes(env ?? "") ? (env as ReasoningEffort) : DEFAULT_EFFORT;
 }
 
 function completionAttempts(base: ChatBody, effort: ReasoningEffort) {
   const efforts = effort === "off" ? [effort] : [effort, "off" as const];
-  return efforts.map(level => ({ body: { ...base, reasoning_effort: level === "off" ? "none" : level }, effort: level }));
+  const deepseek = writingModelProvider() === "DeepSeek";
+  return efforts.map(level => {
+    const reasoning = deepseek
+      ? level === "off" ? { thinking: { type: "disabled" } } : { thinking: { type: "enabled" }, reasoning_effort: level }
+      : { reasoning_effort: level === "off" ? "none" : level };
+    return { body: { ...base, ...reasoning }, effort: level };
+  });
+}
+
+function completionLimits(maxTokens: number): ChatBody {
+  return writingModelProvider() === "DeepSeek" ? { max_tokens: maxTokens } : { max_completion_tokens: maxTokens, store: false };
 }
 
 export interface ChatUsage {
@@ -94,6 +127,7 @@ export class WritingModelRunError extends WritingModelError {
 type ApiUsage = {
   prompt_tokens?: number;
   completion_tokens?: number;
+  prompt_cache_hit_tokens?: number;
   prompt_tokens_details?: { cached_tokens?: number };
   completion_tokens_details?: { reasoning_tokens?: number };
 };
@@ -103,7 +137,7 @@ function addUsage(total: ChatUsage, u: ApiUsage | undefined) {
   total.promptTokens += u.prompt_tokens ?? 0;
   total.completionTokens += u.completion_tokens ?? 0;
   total.reasoningTokens += u.completion_tokens_details?.reasoning_tokens ?? 0;
-  total.cacheHitTokens += u.prompt_tokens_details?.cached_tokens ?? 0;
+  total.cacheHitTokens += u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? 0;
 }
 
 /**
@@ -122,6 +156,8 @@ export async function runWritingModel(opts: {
   timeoutMs?: number;
   /** Wall-clock budget shared by the thinking request and its fallback. */
   totalTimeoutMs?: number;
+  /** Some models, including GPT-6.2 Sol, require reasoning on every attempt. */
+  allowNoReasoningFallback?: boolean;
 }): Promise<ChatResult> {
   const model = opts.model?.trim() || defaultWritingModel();
   const effort = opts.effort ?? defaultEffort();
@@ -129,6 +165,7 @@ export async function runWritingModel(opts: {
   const started = Date.now();
   const fail = (e: WritingModelError) => new WritingModelRunError(e, usage, model, Date.now() - started);
   if (!writingModelEnabled()) throw fail(new WritingModelError());
+  if (!modelMatchesWritingProvider(model)) throw fail(new WritingModelError(undefined, "model_provider_mismatch"));
 
   const base: ChatBody = {
     model,
@@ -136,11 +173,11 @@ export async function runWritingModel(opts: {
       { role: "system", content: opts.system },
       { role: "user", content: opts.user },
     ],
-    max_completion_tokens: opts.maxTokens,
-    store: false,
+    ...completionLimits(opts.maxTokens),
     stream: false,
   };
-  const attempts = completionAttempts(base, effort);
+  const candidates = completionAttempts(base, effort);
+  const attempts = opts.allowNoReasoningFallback === false ? candidates.slice(0, 1) : candidates;
   try {
     for (const [i, attempt] of attempts.entries()) {
       const last = i === attempts.length - 1;
@@ -199,6 +236,7 @@ export async function* streamWritingModel(opts: {
   const started = Date.now();
   const fail = (e: WritingModelError) => new WritingModelRunError(e, usage, model, Date.now() - started);
   if (!writingModelEnabled()) throw fail(new WritingModelError());
+  if (!modelMatchesWritingProvider(model)) throw fail(new WritingModelError(undefined, "model_provider_mismatch"));
 
   const base: ChatBody = {
     model,
@@ -206,8 +244,7 @@ export async function* streamWritingModel(opts: {
       { role: "system", content: opts.system },
       { role: "user", content: opts.user },
     ],
-    max_completion_tokens: opts.maxTokens,
-    store: false,
+    ...completionLimits(opts.maxTokens),
     stream: true,
     stream_options: { include_usage: true },
   };

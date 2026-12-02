@@ -1,30 +1,8 @@
 /**
- * Privacy-safe analytics hook, sent to Vercel Web Analytics (no cookies).
- * Events carry ids and enums only; never document text, file names or titles.
+ * Cookieless browser analytics. Cloudflare records only known routes and event values.
  */
 import { track as send } from "@vercel/analytics";
-
-export type AnalyticsEvent =
-  | "signup_completed"
-  | "login_completed"
-  | "daily_report_clicked"
-  | "screening_service_clicked"
-  | "refinement_service_clicked"
-  | "order_created"
-  | "checkout_started"
-  | "credits_pay_clicked"
-  | "topup_claim_submitted"
-  | "topup_checkout_started"
-  | "crypto_payment_started"
-  | "payment_claim_submitted"
-  | "direct_pay_opened"
-  | "direct_pay_submitted"
-  | "payment_completed"
-  | "report_opened"
-  | "report_downloaded"
-  | "rewrite_requested"
-  | "rewrite_copied"
-  | "rewrite_checked";
+import type { AnalyticsEvent } from "./analytics-events";
 
 type Props = Record<string, string | number | boolean | null>;
 
@@ -34,7 +12,16 @@ export function track(event: AnalyticsEvent, props: Props = {}): void {
     console.debug("[analytics]", event, props);
   }
   try {
-    send(event, props);
+    if (process.env.NEXT_PUBLIC_APP_HOST === "cloudflare") {
+      const { service, method, from, guest, coin } = props;
+      void fetch("/api/analytics", {
+        method: "POST", keepalive: true, credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: event, path: window.location.pathname, service, method, from, guest, coin }),
+      }).catch(() => {});
+    } else if (event !== "page_view") {
+      send(event, props);
+    }
   } catch {
     // analytics must never break the page
   }

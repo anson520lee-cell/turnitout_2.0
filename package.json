@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "cloudflare:build": "opennextjs-cloudflare build",
+    "cloudflare:preview": "wrangler dev --local"
   },
   "dependencies": {
     "@react-three/fiber": "^9.8.1",
@@ -18,7 +20,7 @@
     "framer-motion": "^13.4.4",
     "lucide-react": "^1.48.0",
     "mammoth": "^1.13.0",
-    "next": "16.3.6",
+    "next": "16.4.5",
     "qrcode": "^1.5.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
@@ -30,6 +32,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "1.20.17",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.6",
@@ -37,9 +40,10 @@
     "@types/react-dom": "^19",
     "@types/three": "^0.186.0",
     "eslint": "^9",
-    "eslint-config-next": "16.3.6",
+    "eslint-config-next": "16.4.5",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "4.168.0"
   }
 }

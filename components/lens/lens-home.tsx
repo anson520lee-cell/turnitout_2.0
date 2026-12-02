@@ -33,7 +33,6 @@ const why = (s: LensSentence) => {
   const t = (s.why ?? "").replace(/^Signals? [\d, ]+:\s*/, "");
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
 };
-const methods = "crypto (USDT, USDC or BTC), PayPal or Alipay";
 
 const chapters = [
   {
@@ -43,7 +42,7 @@ const chapters = [
     title: "Paste what you are about to hand in.",
     body: `Press Get report and paste your text. Every account gets one full report a day free, for texts of up to ${freeReport.maxChars.toLocaleString("en-HK")} characters.`,
     facts: ["1 free report a day", `Up to ${freeReport.maxChars.toLocaleString("en-HK")} characters`],
-    small: `Longer texts, or more reports in a day: ${reportRateLabel}. Pay for that one report by Alipay, or top up credits by ${methods}.`,
+    small: `Longer texts, or more reports in a day: ${reportRateLabel}. Pay for that one report by Alipay, or top up on the Billing & Credits page.`,
     height: "lg:min-h-[115vh]",
   },
   {
@@ -459,7 +458,7 @@ export function LensHome() {
                 first one each day is free.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-                <Link href="/services/screening" className={buttonClasses("primary", "lg", "max-sm:h-11 max-sm:px-5 max-sm:text-[14px]")}>
+                <Link href="/services/screening" prefetch className={buttonClasses("primary", "lg", "max-sm:h-11 max-sm:px-5 max-sm:text-[14px]")}>
                   Get report
                   <ArrowRight className="size-4 transition-transform group-hover/btn:translate-x-0.5" />
                 </Link>
@@ -508,7 +507,7 @@ export function LensHome() {
                   {"small" in c && c.small && <p className="mt-4 hidden text-[13px] leading-relaxed text-fg-subtle lg:block">{c.small}</p>}
                   {c.id === "refine" && (
                     <div className="mt-8 flex flex-wrap gap-3">
-                      <Link href="/services/screening" className={buttonClasses("primary", "lg")}>
+                      <Link href="/services/screening" prefetch className={buttonClasses("primary", "lg")}>
                         Get report
                         <ArrowRight className="size-4 transition-transform group-hover/btn:translate-x-0.5" />
                       </Link>

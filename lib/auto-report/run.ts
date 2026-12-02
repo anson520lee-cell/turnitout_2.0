@@ -9,11 +9,14 @@ import { DIRECT_PAY_METHODS } from "@/config/payments";
 import { toCredits } from "@/config/pricing";
 import { shortId } from "@/lib/utils";
 import { creditsHeldFor } from "@/lib/orders/held-credits";
-import { PIECE_SIZE, type AutoReportResult, type PieceRead } from "./stitch";
+import { PIECE_SIZE, withoutReportCalibration, type AutoReportResult, type PieceRead } from "./stitch";
 import { reportBasis, textHash } from "./reuse";
 import { parseReviewPiece, prepareReview, reviewSystem } from "./review";
-import { finishProductionReview, REVIEW_CONTEXT_CHARS, requestReviewPiece, REVIEW_CONCURRENCY } from "./review-model";
-import { calibrateReview } from "./calibration";
+import {
+  finalReviewBasis, finishProductionReview, requestReviewPiece, reviewWithSolLow,
+  REVIEW_CONTEXT_CHARS, shouldReviewWithSolLow,
+} from "./review-model";
+import { REVIEW_CONCURRENCY, SOL_REVIEW_TIMEOUT_MS } from "./review-limits";
 
 /**
  * Works on an automatic report: reviews the pieces that have no answer yet (a few
@@ -140,7 +143,7 @@ export async function earlierResult(userId: string, orderId: string, hash: strin
   const report = found.find((r) => own.has(r.order_id) && r.result.reviewFormat === 1
     && r.result.pieces.total > 0 && r.result.pieces.reviewed === r.result.pieces.total)?.result;
   // A scorer update can reuse the validated labels without another provider call.
-  return report ? calibrateReview(report) : null;
+  return report ? withoutReportCalibration(report) : null;
 }
 
 export async function advanceAutoReport(orderId: string): Promise<ReportState> {
@@ -197,6 +200,7 @@ export async function advanceAutoReport(orderId: string): Promise<ReportState> {
   const hash = textHash(text);
   const system = reviewSystem(prompt, true);
   const basis = reportBasis({ prompt: system, model: setting.model, effort: setting.effort, pieceSize: PIECE_SIZE });
+  let finalBasis = finalReviewBasis(basis, setting);
 
   const { data: have, error: piecesError } = await db.from("auto_report_pieces").select("idx,report,ok,truncated,attempts").eq("order_id", orderId).returns<StoredPiece[]>();
   if (piecesError) {
@@ -218,13 +222,19 @@ export async function advanceAutoReport(orderId: string): Promise<ReportState> {
   let result = finishProductionReview(review, reads);
   let reused = false;
   if (!attemptsByPiece.size) {
-    const first = await earlierResult(order.user_id, orderId, hash, basis);
+    const first = await earlierResult(order.user_id, orderId, hash, finalBasis);
     if (first) {
       result = first;
       reused = true;
     }
   }
   const todo = review.pieces.map((_, idx) => idx).filter(idx => !reads.has(idx) && (attemptsByPiece.get(idx) ?? 0) < MAX_ATTEMPTS);
+  // Each piece can use two model requests, a usage write and a result write.
+  // Leave room for the request's other operations, including releasing the lease.
+  const configuredBatch = Number(process.env.AUTO_REPORT_PIECES_PER_REQUEST);
+  const batchSize = Number.isSafeInteger(configuredBatch) && configuredBatch > 0
+    ? Math.min(configuredBatch, todo.length)
+    : todo.length;
 
   let paused = false;
   if (!result && todo.length) {
@@ -238,8 +248,8 @@ export async function advanceAutoReport(orderId: string): Promise<ReportState> {
       const started = Date.now();
       let next = 0;
       await Promise.all(
-        Array.from({ length: Math.min(REVIEW_CONCURRENCY, todo.length) }, async () => {
-          while (next < todo.length && Date.now() - started < START_BEFORE_MS) {
+        Array.from({ length: Math.min(REVIEW_CONCURRENCY, batchSize) }, async () => {
+          while (next < batchSize && Date.now() - started < START_BEFORE_MS) {
             const idx = todo[next++];
             const attempts = (attemptsByPiece.get(idx) ?? 0) + 1;
             const row = { order_id: orderId, idx, attempts, updated_at: new Date().toISOString() };
@@ -274,9 +284,20 @@ export async function advanceAutoReport(orderId: string): Promise<ReportState> {
   const reviewed = reads.size;
   result ??= finishProductionReview(review, reads);
   if (result) {
+    if (!reused && shouldReviewWithSolLow(result, setting)) {
+      const deadline = now.getTime() + LEASE_MS - 5_000;
+      // The primary pieces are saved. A fresh lease can give the optional whole-draft review its time budget.
+      if (todo.length && deadline - Date.now() < SOL_REVIEW_TIMEOUT_MS) {
+        await release();
+        return { state: "running", reviewed, total };
+      }
+      const confirmed = await reviewWithSolLow(result, review, prompt, deadline);
+      if (confirmed) result = confirmed;
+      else finalBasis = basis;
+    }
     const at = new Date().toISOString();
     const { data: saved } = await db.from("auto_reports")
-      .update({ status: "done", result: { ...result, reuse: { text: hash, basis } }, lease_until: null, updated_at: at })
+      .update({ status: "done", result: { ...result, reuse: { text: hash, basis: finalBasis } }, lease_until: null, updated_at: at })
       .eq("order_id", orderId).eq("status", "running").eq("lease_until", lease).select("order_id");
     if (!saved?.length) {
       await release();

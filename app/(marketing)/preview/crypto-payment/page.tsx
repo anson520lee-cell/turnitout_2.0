@@ -22,6 +22,7 @@ const SAMPLE: Record<string, { addr: string; amount: number; network: string }> 
 };
 
 export default async function CryptoPreview({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  if (process.env.NOWPAYMENTS_ACCEPT_NEW_PAYMENTS === "false") notFound();
   const sp = await searchParams;
   const status = (NP_STATUSES as readonly string[]).includes(sp.state ?? "") ? (sp.state as NpStatus) : "waiting";
   const coin = sp.coin && SAMPLE[sp.coin] ? sp.coin : "usdttrc20";

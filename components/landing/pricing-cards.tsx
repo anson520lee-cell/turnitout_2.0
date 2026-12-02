@@ -6,6 +6,7 @@ import { Build } from "@/components/motion/reveal";
 import { PriceRuler } from "@/components/landing/price-ruler";
 import { PaymentMethodStrip } from "@/components/orders/payment-methods";
 import { cn } from "@/lib/utils";
+import { newCryptoPaymentsPaused } from "@/lib/env";
 
 const kindMeta: Record<ServiceKind, { label: string; icon: typeof FileCheck2; text: string }> = {
   screening: { label: "Report", icon: FileCheck2, text: "text-accent" },
@@ -59,7 +60,7 @@ export function PricingCards({ headingAs: Heading = "h3", ruler = true }: { head
           </Build>
         )}
       </div>
-      <PaymentMethodStrip className="mt-8 justify-center" />
+      <PaymentMethodStrip className="mt-8 justify-center" showCrypto={!newCryptoPaymentsPaused()} />
       <p className="mt-4 text-center text-[12px] text-fg-subtle">
         Prices in Hong Kong dollars.
       </p>

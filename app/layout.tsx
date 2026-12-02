@@ -7,6 +7,7 @@ import { SpaceBackground } from "@/components/space/space-background";
 import { OutlineDefs } from "@/components/ui/headline";
 import { brand } from "@/config/app";
 import { Analytics } from "@vercel/analytics/next";
+import { CloudflarePageView } from "@/components/analytics/cloudflare-page-view";
 import "./globals.css";
 
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
@@ -48,7 +49,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <InteractiveSurfaces />
         <TranslationGuard />
         {/* page views and the funnel events from lib/analytics; no cookies, no document text */}
-        <Analytics />
+        {process.env.NEXT_PUBLIC_APP_HOST === "cloudflare" ? <CloudflarePageView /> : <Analytics />}
       </body>
     </html>
   );

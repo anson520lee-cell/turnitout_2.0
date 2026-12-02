@@ -17,6 +17,7 @@ export type UsagePurpose = "scan_report" | "scan_recheck" | "prompt_test" | "ref
  */
 const PRICES: Record<string, { input: number; cachedInput: number; output: number }> = {
   "gpt-6-luna": { input: 0.10, cachedInput: 0.01, output: 0.50 },
+  "gpt-6.2-sol": { input: 2.00, cachedInput: 0.10, output: 10.00 },
   "deepseek-flash": { input: 0.3, cachedInput: 0.006, output: 1.2 },
   "deepseek-v4-pro": { input: 1.32, cachedInput: 0.044, output: 3.96 },
 };
@@ -94,6 +95,8 @@ export async function paidPieceLimitReached(): Promise<boolean> {
       .from("model_usage")
       .select("id", { count: "exact", head: true })
       .eq("purpose", "paid_report")
+      // A rejected request with zero usage did not consume the review budget.
+      .or("ok.eq.true,reason.is.null,reason.neq.http_403,prompt_tokens.gt.0,completion_tokens.gt.0")
       .gte("created_at", startUtc.toISOString());
     return (count ?? 0) >= limit;
   } catch {

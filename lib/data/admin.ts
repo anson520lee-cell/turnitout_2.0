@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatBytes } from "@/lib/utils";
 import { assertAdmin } from "@/lib/auth/session";
-import { reportScore, type AutoReportResult } from "@/lib/auto-report/stitch";
+import { reportOverall, reportScore, withoutReportCalibration, type AutoReportResult } from "@/lib/auto-report/stitch";
 import { PAY_FIRST_TOPUP_METHODS } from "@/config/payments";
 import { NOT_MONEY_PROVIDERS, revenueTotals, type RevenueOrderPayment } from "@/lib/payments/revenue";
 import type { OrderStatus } from "@/lib/orders/status";
@@ -119,7 +119,7 @@ export async function adminOrderBundle(id: string) {
   return {
     order,
     /** The automatic report of this order; null for older hand-made reports and other services. */
-    auto: autoRow ? { status: autoRow.status, totalPieces: autoRow.total_pieces, error: autoRow.error, updatedAt: autoRow.updated_at, summary: autoRow.result?.summary ?? null } : null,
+    auto: autoRow ? { status: autoRow.status, totalPieces: autoRow.total_pieces, error: autoRow.error, updatedAt: autoRow.updated_at, summary: autoRow.result ? withoutReportCalibration(autoRow.result).summary : null } : null,
     file: ((files.data ?? []) as OrderFile[])[0] ?? null,
     screening: screening.data,
     refinement: refinement.data,
@@ -200,7 +200,7 @@ export async function adminActivity(limit = 1000): Promise<ActivityRow[]> {
       email: o.profiles?.email ?? null,
       words: sum?.words ?? o.word_count,
       score: sum ? Math.round(reportScore(sum) * 100) : null,
-      level: sum?.overall ?? null,
+      level: sum ? reportOverall(sum) : null,
       detail: sum
         ? [
             `${sum.high} high, ${sum.medium} medium, ${sum.uncertain} uncertain of ${sum.sentences} sentences`,

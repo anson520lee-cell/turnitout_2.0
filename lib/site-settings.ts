@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/env";
 import { WORD_1 } from "@/lib/chunk-prompts";
-import { REASONING_EFFORTS, defaultEffort, defaultWritingModel, type ReasoningEffort } from "@/lib/writing-model";
+import { REASONING_EFFORTS, defaultEffort, defaultWritingModel, modelMatchesWritingProvider, writingModelProvider, type ReasoningEffort } from "@/lib/writing-model";
 
 /**
  * Settings the owner edits on /admin/prompt, kept in public.site_settings
@@ -133,10 +133,12 @@ export async function resetScanReportPrompt(): Promise<void> {
 
 /* ---------- model and reasoning ---------- */
 
-/** Models offered in the admin picker. Any other id can still be set with OPENAI_MODEL. */
-export const MODEL_CHOICES = [
-  { id: "gpt-6-luna", label: "GPT-6 Luna", note: "Default for reports and Writing Refinement." },
-] as const;
+/** Models offered in the admin picker for the active provider. */
+export function writingModelChoices() {
+  return writingModelProvider() === "DeepSeek"
+    ? [{ id: "deepseek-flash", label: "DeepSeek Flash", note: "Default for reports and Writing Refinement." }]
+    : [{ id: "gpt-6-luna", label: "GPT-6 Luna", note: "Default for reports and Writing Refinement." }];
+}
 
 export interface ModelSetting {
   model: string;
@@ -148,11 +150,12 @@ export interface ModelSetting {
 
 export async function getModelSetting(): Promise<ModelSetting> {
   const [model, effort] = await Promise.all([read(SETTING_KEYS.model), read(SETTING_KEYS.effort)]);
-  const validEffort = (REASONING_EFFORTS as readonly string[]).includes(effort ?? "") ? (effort as ReasoningEffort) : null;
+  const validModel = model && modelMatchesWritingProvider(model) ? model : null;
+  const validEffort = (!model || validModel) && (REASONING_EFFORTS as readonly string[]).includes(effort ?? "") ? (effort as ReasoningEffort) : null;
   return {
-    model: model ?? defaultWritingModel(),
+    model: validModel ?? defaultWritingModel(),
     effort: validEffort ?? defaultEffort(),
-    customModel: model !== null,
+    customModel: validModel !== null,
     customEffort: validEffort !== null,
   };
 }

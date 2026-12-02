@@ -68,7 +68,7 @@ export default function PricingPage() {
               </p>
               <h2 className="doc-card-title">How credits work</h2>
               <p className="mt-3">
-                1 credit = HK$1. Larger top-ups get bonus credits: {topUpBonusTiers.slice().reverse().map((t) => `US$${t.minUsd}+ → +${t.percent}%`).join(", ")}. Top up on the Billing & Credits page with crypto (USDT, USDC or BTC), PayPal or Alipay. Crypto credits are added automatically once the payment is confirmed; Alipay top-ups are added as soon as you send the transaction number (we check the payment afterwards), PayPal top-ups after we confirm them by hand, then they are yours to spend on any report.
+                1 credit = HK$1. Larger top-ups get bonus credits: {topUpBonusTiers.slice().reverse().map((t) => `US$${t.minUsd}+ → +${t.percent}%`).join(", ")}. The Billing & Credits page shows the available top-up methods. Alipay top-ups are added as soon as you send the transaction number (we check the payment afterwards). PayPal top-ups are added after we confirm them by hand. Credits can be used on any report.
               </p>
             </div>
           </Build>

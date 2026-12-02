@@ -1,8 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { Minus, X } from "lucide-react";
-import { SCORE_BANDS, bandFor, type LogLine, type LogTone } from "@/lib/auto-report/scan-script";
-import type { ScoreCurve } from "@/lib/auto-report/stitch";
+import { SCORE_BANDS, type LogLine, type LogTone } from "@/lib/auto-report/scan-script";
 import type { Overall } from "@/lib/auto-report/stitch";
 import { METER_POINT_MS, type RateMeter } from "./rate-meter";
 import { cn } from "@/lib/utils";
@@ -95,53 +94,40 @@ const bandText: Record<Overall, { label: string; cls: string }> = {
   elevated: { label: "Elevated", cls: "text-risk border-risk/40 bg-risk/10" },
 };
 
-/**
- * The live AI rate: a ticking number and a share-price style chart. The level
- * is the AI score (aiScore) of the real running share of sentences flagged so
- * far (see RateMeter); it settles on the report's own score at the end. Before the reviewer has
- * answered it shows that it is still waiting, not a number.
- */
+/** The score readout and scrolling chart both use the finished report's score. */
 export function RatePanel({
   meter,
-  ready,
+  band,
   final,
-  estimate,
   scanned,
   total,
   high,
   medium,
   uncertain,
   compact,
-  curve,
 }: {
   meter: RateMeter;
-  ready: boolean;
+  band: Overall | null;
   final: boolean;
-  /** The real estimate now, for the band label. */
-  estimate: number;
   scanned: number;
   total: number;
   high: number;
   medium: number;
   uncertain: number;
   compact?: boolean;
-  /** The curve the report's score is read on, for the band label (see scoreBasis). */
-  curve?: ScoreCurve;
 }) {
-  const band = bandFor(estimate, curve);
-
   if (compact) {
     return (
       <div className="flex items-center gap-3">
         <div className="shrink-0">
           <p className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-fg-subtle">AI rate</p>
-          <Readout meter={meter} final={final} className="text-[26px]" unit="text-[14px]" deltaClass="text-[10px]" />
+          <Readout meter={meter} final={final} className="text-[26px]" unit="text-[14px]" />
         </div>
         <div className="relative h-12 min-w-0 flex-1">
           <TickChart meter={meter} compact className="absolute inset-0" />
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          {ready && <span className={cn("rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase", bandText[band].cls)}>{bandText[band].label}</span>}
+          {band && <span className={cn("rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase", bandText[band].cls)}>{bandText[band].label}</span>}
           <p className="font-mono text-[10px] tabular-nums text-fg-subtle">
             {scanned}/{total} · <span className="text-[#7ea4ff]">{high}H</span> <span className="text-chart-mid">{medium}M</span>
           </p>
@@ -155,17 +141,17 @@ export function RatePanel({
       <div>
         <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-fg-subtle">
           <span className="scan-live-dot" aria-hidden /> AI rate · {final ? "final" : "live"}
-          {ready && <span className={cn("ml-auto rounded-full border px-2 py-0.5 text-[10px] tracking-wider", bandText[band].cls)}>{bandText[band].label}</span>}
+          {band && <span className={cn("ml-auto rounded-full border px-2 py-0.5 text-[10px] tracking-wider", bandText[band].cls)}>{bandText[band].label}</span>}
         </p>
-        <Readout meter={meter} final={final} className="mt-2 text-[50px] tracking-tight" unit="ml-0.5 text-[22px]" deltaClass="text-[12px]" />
+        <Readout meter={meter} final={final} className="mt-2 text-[50px] tracking-tight" unit="ml-0.5 text-[22px]" />
         <p className="mt-1 text-[11.5px] leading-snug text-fg-subtle">
-          {final ? "AI score · the report's figure" : ready ? "live estimate · from the sentences flagged so far" : "waiting for the reviewer's first ratings"}
+          {band ? "Calibrated score for the full text" : "Waiting for the reviewer’s ratings"}
         </p>
       </div>
 
       <div className="relative min-h-[190px] flex-1 overflow-hidden rounded-xl border border-[var(--line)] bg-ink-950/60">
         <TickChart meter={meter} className="absolute inset-0" />
-        {!ready && <p className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center font-mono text-[10.5px] text-fg-subtle">awaiting first ratings<span className="scan-ellipsis" /></p>}
+        {!band && <p className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center font-mono text-[10.5px] text-fg-subtle">awaiting first ratings<span className="scan-ellipsis" /></p>}
       </div>
       <Ohl meter={meter} />
 
@@ -190,50 +176,27 @@ function Cell({ k, v, tone }: { k: string; v: string; tone?: string }) {
   );
 }
 
-/** The number, written straight to the page as the meter ticks, with its change over the last 3 seconds. */
-function Readout({ meter, final, className, unit, deltaClass }: { meter: RateMeter; final: boolean; className?: string; unit?: string; deltaClass?: string }) {
-  const wrap = useRef<HTMLDivElement>(null);
+/** Render the canonical score with the report's percentage rounding. */
+function Readout({ meter, final, className, unit }: { meter: RateMeter; final: boolean; className?: string; unit?: string }) {
   const num = useRef<HTMLSpanElement>(null);
-  const delta = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    let last = 0;
-    let lastDir = "flat";
     const paint = () => {
-      const now = performance.now();
-      if (!meter.settled && now - last < 120) return;
-      last = now;
-      if (meter.cur === null || !num.current || !delta.current || !wrap.current) return;
-      if (meter.settled) {
-        num.current.textContent = String(Math.round(meter.cur * 100));
-        delta.current.textContent = "";
-        wrap.current.dataset.dir = "flat";
-        return;
-      }
-      num.current.textContent = (meter.cur * 100).toFixed(1);
-      const before = meter.ago(3_000, now);
-      const d = before === null ? 0 : (meter.cur - before) * 100;
-      const dir = d > 0.05 ? "up" : d < -0.05 ? "down" : "flat";
-      delta.current.textContent = `${d >= 0 ? "▲" : "▼"}${Math.abs(d).toFixed(1)}`;
-      if (dir !== lastDir) {
-        wrap.current.dataset.dir = dir;
-        lastDir = dir;
-      }
+      if (meter.cur !== null && num.current) num.current.textContent = String(Math.round(meter.cur * 100));
     };
     paint();
     return meter.subscribe(paint);
   }, [meter]);
   return (
-    <div ref={wrap} data-dir="flat" className={cn("scan-readout flex items-baseline gap-2", final && "scan-rate-land")}>
+    <div className={final ? "scan-rate-land" : undefined}>
       <p className={cn("scan-rate-num font-mono font-semibold leading-none tabular-nums text-fg", className)}>
-        <span ref={num}>--.-</span>
+        <span ref={num}>--</span>
         <span className={cn("text-fg-subtle", unit)}>%</span>
       </p>
-      <span ref={delta} className={cn("scan-delta font-mono tabular-nums", deltaClass)} />
     </div>
   );
 }
 
-/** Open, high and low of the real estimate so far, like a share price's day range. */
+/** First, highest and lowest score displayed by the chart. */
 function Ohl({ meter }: { meter: RateMeter }) {
   const el = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -417,20 +380,18 @@ export function TickChart({ meter, compact, className }: { meter: RateMeter; com
 
       // Last value: dashed level, a pulsing dot, and a tag on the axis.
       const hy = yAt(cur);
-      const before = meter.ago(3_000, now);
-      const dir = meter.settled ? C.accent : before !== null && cur > before + 0.0005 ? C.risk : before !== null && cur < before - 0.0005 ? C.ok : C.accent;
       if (!compact) {
         ctx.setLineDash([2, 3]);
-        ctx.strokeStyle = rgba(dir, 0.45);
+        ctx.strokeStyle = rgba(C.accent, 0.45);
         ctx.beginPath();
         ctx.moveTo(x0, Math.round(hy) + 0.5);
         ctx.lineTo(x1 + 6, Math.round(hy) + 0.5);
         ctx.stroke();
         ctx.setLineDash([]);
-        const tag = `${(cur * 100).toFixed(meter.settled ? 0 : 1)}%`;
+        const tag = `${Math.round(cur * 100)}%`;
         const tw = ctx.measureText(tag).width + 10;
         const ty = Math.max(8, Math.min(h - volH - 8, hy));
-        ctx.fillStyle = rgba(dir, 0.95);
+        ctx.fillStyle = rgba(C.accent, 0.95);
         ctx.beginPath();
         ctx.roundRect(x1 + 4, ty - 8, Math.max(tw, axis - 2), 16, 4);
         ctx.fill();

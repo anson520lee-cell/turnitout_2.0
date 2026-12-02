@@ -51,7 +51,7 @@ export function ModelPicker({
       <fieldset>
         <legend className="text-[12.5px] font-medium text-fg">Model</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          {[...choices, { id: "other", label: "Other model id", note: "An OpenAI model supported by the API project." }].map((c) => (
+          {[...choices, { id: "other", label: "Other model id", note: "A model supported by the active provider." }].map((c) => (
             <label
               key={c.id}
               className={cn(
@@ -99,7 +99,7 @@ export function ModelPicker({
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {custom && (
-          <Button type="button" variant="ghost" disabled={pending} onClick={() => run(resetModelChoice, "Back to the default (Vercel settings).")}>
+          <Button type="button" variant="ghost" disabled={pending} onClick={() => run(resetModelChoice, "Back to the provider defaults.")}>
             Use default
           </Button>
         )}

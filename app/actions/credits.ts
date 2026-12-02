@@ -6,8 +6,8 @@ import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { stripe } from "@/lib/payments/stripe";
-import { isStripeConfigured } from "@/lib/env";
-import { availableCoins, coinMinUsd, createPayment, isNowPaymentsConfigured } from "@/lib/payments/nowpayments";
+import { isStripeConfigured, newCryptoPaymentsPaused } from "@/lib/env";
+import { acceptsNewCryptoPayments, availableCoins, coinMinUsd, createPayment } from "@/lib/payments/nowpayments";
 import { acceptsClaims, claimReference, isCryptoMethod, isPayFirstTopupMethod, MANUAL_PAYMENT_METHODS, manualAmountText, manualPayments } from "@/config/payments";
 import { formatUSD, topUp, topUpAmountError, topUpCurrency, usdToCredits } from "@/config/pricing";
 import { audit } from "@/lib/audit";
@@ -28,7 +28,7 @@ function amountProblem(usd: number, crypto: boolean): string | null {
   const base = topUpAmountError(usd, crypto);
   if (base) return base;
   if (!crypto && !(topUp.presetsOtherUsd as readonly number[]).includes(usd)) {
-    return `Choose one of ${topUp.presetsOtherUsd.map(formatUSD).join(", ")}, or pay with crypto to enter your own amount.`;
+    return `Choose one of ${topUp.presetsOtherUsd.map(formatUSD).join(", ")}${newCryptoPaymentsPaused() ? "." : ", or pay with crypto to enter your own amount."}`;
   }
   return null;
 }
@@ -207,7 +207,7 @@ const MAX_OPEN_CRYPTO = 3;
 export async function startCryptoPayment(usd: number, coinId: string): Promise<{ ok: true; id: string } | Fail> {
   const user = await getSessionUser();
   if (!user) return { ok: false, message: "Please sign in again." };
-  if (!isNowPaymentsConfigured()) return { ok: false, message: "Crypto payment isn't available yet. Please use another method." };
+  if (!acceptsNewCryptoPayments()) return { ok: false, message: "Crypto payment is currently unavailable. Please use another method." };
   const problem = amountProblem(Number(usd), true);
   if (problem) return { ok: false, message: problem };
   const coin = (await availableCoins()).find((c) => c.id === coinId);

@@ -4,54 +4,25 @@ import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/**
- * Refreshes waiting pages while visible. Payment checks start quickly,
- * then back off while confirmation is taking longer.
- */
-export function AutoRefresh({
-  every = 20_000,
-  maxEvery = every,
-  className,
-}: {
-  every?: number;
-  maxEvery?: number;
-  className?: string;
-}) {
+/** Refreshes a visible waiting page at a fixed interval and as soon as the visitor returns. */
+export function AutoRefresh({ every = 20_000, className }: { every?: number; className?: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
 
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let delay = every;
-
     const refresh = () => {
+      if (document.visibilityState !== "visible") return;
       start(() => router.refresh());
       setCheckedAt(new Date());
     };
-    const schedule = () => {
-      timer = setTimeout(() => {
-        if (document.visibilityState !== "visible") return;
-        refresh();
-        delay = Math.min(delay * 2, maxEvery);
-        schedule();
-      }, delay);
-    };
-    const onVisibility = () => {
-      clearTimeout(timer);
-      if (document.visibilityState !== "visible") return;
-      refresh();
-      delay = every;
-      schedule();
-    };
-
-    if (document.visibilityState === "visible") schedule();
-    document.addEventListener("visibilitychange", onVisibility);
+    const timer = setInterval(refresh, every);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [router, every, maxEvery]);
+  }, [router, every]);
 
   return (
     <p className={cn("flex items-center justify-center gap-2 text-[11.5px] text-fg-subtle", className)}>
@@ -60,9 +31,7 @@ export function AutoRefresh({
         <span className="relative inline-flex size-2 rounded-full bg-ok" />
       </span>
       <span>
-        {maxEvery > every
-          ? `Checking for updates every ${every / 1000}–${maxEvery / 1000} s while this tab is open`
-          : `Checking for updates every ${every / 1000} s`}
+        Checking for updates every {every / 1000} s
         {checkedAt && ` · last checked ${checkedAt.toLocaleTimeString("en-HK", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`}
       </span>
       <button

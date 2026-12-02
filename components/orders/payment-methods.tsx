@@ -15,11 +15,14 @@ export const methodIcons: Record<ManualPaymentMethod | "card", LucideIcon> = {
 };
 
 /** "Pay with  [USDT] [USDC] [BTC] [PayPal] [Alipay]" chips: the crypto coins plus every hand-confirmed method that is switched on. */
-export function PaymentMethodStrip({ className }: { className?: string; card?: boolean }) {
-  const coins = [
+export function PaymentMethodStrip({ className, showCrypto = true }: { className?: string; showCrypto?: boolean }) {
+  const crypto = [
     { label: "USDT", Icon: methodIcons.usdt },
     { label: "USDC", Icon: methodIcons.usdc },
     { label: "BTC", Icon: methodIcons.bitcoin },
+  ];
+  const methods = [
+    ...(showCrypto ? crypto : []),
     ...enabledManualPayments()
       .filter((m) => !isCryptoMethod(m.id))
       .map((m) => ({ label: m.label, Icon: methodIcons[m.id] })),
@@ -27,7 +30,7 @@ export function PaymentMethodStrip({ className }: { className?: string; card?: b
   return (
     <div className={cn("flex flex-wrap items-center gap-2 text-[12px] text-fg-subtle", className)}>
       <span className="mr-1">Pay with</span>
-      {coins.map(({ label, Icon }) => (
+      {methods.map(({ label, Icon }) => (
         <span key={label} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white/[0.03] px-2.5 py-1 text-fg-muted">
           <Icon className="size-3.5" aria-hidden /> {label}
         </span>

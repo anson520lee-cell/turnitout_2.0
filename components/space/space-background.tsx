@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { preload } from "react-dom";
 import { usePathname } from "next/navigation";
 import nebulaTexture from "./nebula.webp";
 import galaxyTexture from "./galaxy.webp";
@@ -29,6 +30,8 @@ const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const APP_ROUTES = /^\/(dashboard|scan|orders|services|billing|settings|admin)(\/|$)/;
 
 export function SpaceBackground() {
+  preload(nebulaTexture.src, { as: "image" });
+  preload(galaxyTexture.src, { as: "image" });
   const ref = useRef<HTMLCanvasElement>(null);
   const pathname = usePathname();
   const inApp = useRef(false);
@@ -56,7 +59,6 @@ export function SpaceBackground() {
     function loadTexture(src: string, ready: (image: HTMLImageElement) => void) {
       const image = new Image();
       image.decoding = "async";
-      image.fetchPriority = "low";
       image.src = src;
       void image.decode().then(() => {
         if (disposed) return;

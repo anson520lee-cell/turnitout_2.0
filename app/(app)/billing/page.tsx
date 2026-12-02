@@ -5,7 +5,7 @@ import { TopUpPanel } from "@/components/billing/top-up-panel";
 import { requireUser } from "@/lib/auth/session";
 import { getCreditBalance, listCreditTopups, listCreditTransactions } from "@/lib/credits";
 import { topupReference } from "@/config/payments";
-import { availableCoins, coinMinimums, isNowPaymentsConfigured } from "@/lib/payments/nowpayments";
+import { acceptsNewCryptoPayments, availableCoins, coinMinimums } from "@/lib/payments/nowpayments";
 import { topUp } from "@/config/pricing";
 import { createClient } from "@/lib/supabase/server";
 import { markedFake } from "@/lib/payments/pay-first";
@@ -13,7 +13,8 @@ import { markedFake } from "@/lib/payments/pay-first";
 export const metadata: Metadata = { title: "Billing & Credits" };
 
 async function getCryptoCoins() {
-  const coinList = isNowPaymentsConfigured() ? await availableCoins() : [];
+  if (!acceptsNewCryptoPayments()) return [];
+  const coinList = await availableCoins();
   const mins = await coinMinimums(coinList);
   // Cheapest coin first, so the pre-selected one accepts the smallest top-up.
   return coinList

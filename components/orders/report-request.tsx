@@ -7,6 +7,7 @@ import { PasteDialog } from "@/components/ui/paste-dialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PaymentMethodStrip } from "./payment-methods";
+import { LiveStage } from "@/components/visuals/live-ticker";
 import { billableChars, formatCredits, priceUsd, reportPrice, reportPricing } from "@/config/pricing";
 import { formatMoney } from "@/config/payments";
 import { reportFromLabel, reportLimitsLabel, reportRangeLabel, reportRateLabel, reportService } from "@/config/services";
@@ -16,8 +17,8 @@ import { track } from "@/lib/analytics";
 
 const STEPS = [
   { icon: ClipboardPaste, t: "Paste your text", d: `Press Get report, paste ${reportRangeLabel}, press Enter.` },
-  { icon: ShieldCheck, t: "Pay", d: "Pay just this report's exact price with Alipay, or use credits topped up with crypto (USDT, USDC or BTC), PayPal or Alipay." },
-  { icon: FileCheck2, t: "Get your report here", d: "Watch a live scan of your text (about a minute for 5,000 characters), then read the report on your order page, with a PDF download." },
+  { icon: ShieldCheck, t: "Pay", d: "Pay just this report's exact price with Alipay, or use credits from Billing & Credits." },
+  { icon: FileCheck2, t: "Get your report here", d: "Watch a live scan of your text, then read the report on your order page, with a PDF download." },
 ];
 
 /**
@@ -25,13 +26,13 @@ const STEPS = [
  * Enter the server creates the order and we go to its payment page while
  * the dialog keeps showing "please wait".
  */
-export function ReportRequest({ preview = false }: { preview?: boolean }) {
+export function ReportRequest({ preview = false, showCrypto = true }: { preview?: boolean; showCrypto?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <div className="grid gap-5">
+      <div className="grid gap-5 lg:grid-cols-[1.35fr_1fr]">
         <Card strong id="paid-report" className="noise flex scroll-mt-24 flex-col overflow-hidden p-5 sm:p-7">
           <div aria-hidden className="pointer-events-none absolute -left-24 -top-24 size-80 rounded-full bg-accent/15 blur-3xl" />
           <div aria-hidden className="pointer-events-none absolute -bottom-28 right-0 size-72 rounded-full bg-violet/15 blur-3xl" />
@@ -63,9 +64,10 @@ export function ReportRequest({ preview = false }: { preview?: boolean }) {
               </p>
             </div>
           </div>
+          <LiveStage className="relative mt-6 min-h-[420px] flex-1 border-t border-[var(--line)] pt-6" chips />
         </Card>
 
-        <div className="grid items-start gap-5 lg:grid-cols-2">
+        <div className="space-y-5">
           <Card className="p-5 sm:p-6">
             <h2 className="text-[15px] font-semibold">What you receive</h2>
             <ul className="mt-4 space-y-3 text-[13.5px] text-fg-muted">
@@ -103,7 +105,7 @@ export function ReportRequest({ preview = false }: { preview?: boolean }) {
                 </li>
               ))}
             </ol>
-            <PaymentMethodStrip className="mt-5 border-t border-[var(--line)] pt-4" />
+            <PaymentMethodStrip className="mt-5 border-t border-[var(--line)] pt-4" showCrypto={showCrypto} />
           </Card>
         </div>
       </div>
