@@ -120,7 +120,7 @@ export function DirectPay({
         <Button
           size="lg"
           variant={primary ? "primary" : "secondary"}
-          className="mt-4 w-full"
+          className="mt-4 w-full max-sm:h-auto max-sm:min-h-12 max-sm:whitespace-normal max-sm:px-3 max-sm:py-2"
           onClick={() => {
             track("direct_pay_opened", { method: method.id });
             setOpen(true);

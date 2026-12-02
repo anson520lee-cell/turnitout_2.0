@@ -137,7 +137,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         </p>
       )}
       {unpaid && (
-        <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
           {confirmingCard ? (
             <Card strong className="noise overflow-hidden p-5 sm:p-7">
               <WaitingAnimation
@@ -207,7 +207,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
               {directMethod && payFirst === "blocked" && (
                 <div className="mt-5">
                   <FormMessage tone="info">
-                    {directMethod.label} payment isn&rsquo;t available for this account because an earlier transaction number couldn&rsquo;t be found. Please pay with credits or contact support.
+                    {directMethod.label} payment isn&rsquo;t available for this account because an earlier transaction number couldn&rsquo;t be found. {cryptoMethod ? "You can pay with USDT or credits." : "Please pay with credits or contact support."}
                   </FormMessage>
                 </div>
               )}
@@ -261,7 +261,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       )}
 
       {inProgress && (
-        <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
           <Card strong className="noise overflow-hidden p-5 sm:p-7">
             <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-accent/15 blur-3xl" />
             <WaitingAnimation
@@ -291,7 +291,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       )}
 
       {order.status === "cancelled" && (
-        <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
           <Card strong className="p-5 sm:p-7">
             <h2 className="text-[15px] font-semibold">Order cancelled</h2>
             <p className="mt-1 text-[13px] text-fg-muted">
