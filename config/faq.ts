@@ -30,7 +30,7 @@ export const faq: FaqItem[] = [
   },
   {
     q: "How do credits work?",
-    a: `Everything is paid for with credits (8 credits = US$1). Top up on the Billing & Credits page with crypto (USDT, USDC or BTC), PayPal or Alipay. Crypto credits are added automatically once the payment is confirmed. For PayPal or Alipay, scan the QR code, send the amount (Alipay is paid in Hong Kong dollars), then enter your PayPal or Alipay transaction ID. Alipay credits are added as soon as you send the number (we check it against our records afterwards); PayPal top-ups are confirmed by hand and added as soon as they are confirmed. Larger top-ups come with bonus credits (see Pricing). Then pay for a report with one click on its order page.`,
+    a: `Reports can be paid for directly or with credits (8 credits = US$1). The Billing & Credits page shows the available top-up methods. For BEP20 USDT, pay the displayed USD amount in USDT and submit your transaction hash for confirmation. You can also pay a single report this way. For PayPal or Alipay, scan the QR code, send the amount (Alipay is paid in Hong Kong dollars), then enter your PayPal or Alipay transaction ID. Alipay credits are added as soon as you send the number (we check it against our records afterwards). PayPal top-ups are confirmed by hand and added as soon as they are confirmed. Larger top-ups come with bonus credits (see Pricing). Then pay for a report with one click on its order page.`,
   },
   {
     q: "Are you affiliated with Turnitin?",
@@ -38,7 +38,7 @@ export const faq: FaqItem[] = [
   },
   {
     q: "Is my text added to Turnitin or any paper database?",
-    a: "No. OpenAI processes your text to write the report. Your text is never sent to Turnitin or added to a paper repository.",
+    a: "No. The AI provider named in our privacy policy processes your text to write the report. Your text is never sent to Turnitin or added to a paper repository.",
   },
   {
     q: "Can AI-writing detectors make mistakes?",
@@ -58,7 +58,7 @@ export const faq: FaqItem[] = [
   },
   {
     q: "How long does a report take?",
-    a: "About a minute for a long text. It starts as soon as you pay, you can watch the progress on your order page, and if you close the page it carries on where it stopped when you come back.",
+    a: "Most short reports take a few minutes, and longer texts can take longer. You can watch the scan on your order page, and if you close the page it carries on where it stopped when you come back.",
   },
   {
     q: "What is the daily free report?",

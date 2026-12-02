@@ -22,6 +22,7 @@ const SAMPLE: Record<string, { addr: string; amount: number; network: string }> 
 };
 
 export default async function CryptoPreview({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  if (process.env.NOWPAYMENTS_ACCEPT_NEW_PAYMENTS === "false") notFound();
   const sp = await searchParams;
   const status = (NP_STATUSES as readonly string[]).includes(sp.state ?? "") ? (sp.state as NpStatus) : "waiting";
   const coin = sp.coin && SAMPLE[sp.coin] ? sp.coin : "usdttrc20";
@@ -56,7 +57,7 @@ export default async function CryptoPreview({ searchParams }: { searchParams: Pr
         {sp.view === "checkout" ? (
           <Card strong className="p-5 sm:p-6">
             <h2 className="text-[15px] font-semibold">Top up</h2>
-            <div className="mt-5"><TopUpPanel stripe={false} reference="ZP-SAMPLE01" cryptoCoins={[...COINS]} /></div>
+            <div className="mt-5"><TopUpPanel preview stripe={false} reference="ZP-SAMPLE01" cryptoCoins={[...COINS]} /></div>
           </Card>
         ) : (
           <CryptoPaymentView initial={data} qr={qr} poll={false} />

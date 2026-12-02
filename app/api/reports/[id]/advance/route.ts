@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSessionUser } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { advanceAutoReport } from "@/lib/auto-report/run";
+import { getAutoReport } from "@/lib/data/user";
 import { uuid } from "@/lib/validation/schemas";
 
 /**
@@ -25,6 +26,6 @@ export async function POST(_request: NextRequest, ctx: RouteContext<"/api/report
   }
   const progress = await advanceAutoReport(id);
   if (progress.state !== "done") return NextResponse.json(progress, { headers: noStore });
-  const { data: report } = await createAdminClient().from("auto_reports").select("result").eq("order_id", id).maybeSingle<{ result: unknown }>();
+  const report = await getAutoReport(id);
   return NextResponse.json({ ...progress, result: report?.result ?? null }, { headers: noStore });
 }

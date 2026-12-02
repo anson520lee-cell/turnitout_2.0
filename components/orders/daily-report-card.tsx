@@ -2,7 +2,7 @@
 import { NavigationLink as Link } from "@/components/ui/navigation-link";
 import { useEffect, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarClock, CornerDownLeft, FileCheck2, Gift, Lock } from "lucide-react";
+import { ArrowRight, CalendarClock, CornerDownLeft, FileCheck2, Gift, Lock } from "lucide-react";
 import { createFreeReportOrder, createScreeningTextOrder } from "@/app/actions/orders";
 import { PasteDialog } from "@/components/ui/paste-dialog";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { freeExcerpt } from "@/lib/orders/free-excerpt";
 import { freeReportCharError } from "@/lib/orders/limits";
 import { nextHkMidnight } from "@/lib/free-report-time";
 import { cn } from "@/lib/utils";
+import styles from "./report-desk.module.css";
 import { track } from "@/lib/analytics";
 
 /** What the card needs from the server: a guest can try it (sign-in is asked on Enter); an account knows what is left. */
@@ -94,12 +95,14 @@ export function DailyReportCard({
   status,
   paidHref = "/services/screening#paid-report",
   preview = false,
+  pass = false,
   className,
 }: {
   status: DailyReportStatus;
   /** Where "get a full report" leads once today's free one is used. */
   paidHref?: string;
   preview?: boolean;
+  pass?: boolean;
   className?: string;
 }) {
   const router = useRouter();
@@ -126,9 +129,39 @@ export function DailyReportCard({
     return res;
   }
 
+  function openDaily() {
+    track("daily_report_clicked", { guest: status.mode === "guest" });
+    setOpen(true);
+  }
+  const resetLabel = used && resetIn ? `Available in ${resetIn} · midnight Hong Kong time` : "Resets at midnight Hong Kong time";
+  const available = unlimited ? "∞" : used ? "00" : "01";
+  const passBody = pass && <>
+    <span className={styles.ticketBody}>
+      <span className={styles.ticketOverline}><span className={styles.statusDot} />{used ? "Used today" : unlimited ? "Owner allowance" : "Daily allowance"}</span>
+      <span className={styles.ticketTitle}>Daily free report</span>
+      <span className={styles.ticketCopy}>Full analysis and PDF · Up to {n(freeReport.maxChars)} characters</span>
+      <span className={buttonClasses("primary", "sm", "mt-2.5 max-w-full px-3 sm:h-10")}>
+        {used ? "Get a full report" : "Use today’s free report"} <ArrowRight size={15} aria-hidden />
+      </span>
+    </span>
+    <span className={styles.stub}>
+      <span className={styles.stubFine}>Daily pass</span>
+      <strong>{available}</strong>
+      <span className={styles.stubFine}>{unlimited ? "unlimited" : status.mode === "guest" ? "per day" : "remaining"}</span>
+      <i className={styles.foilStripes} />
+    </span>
+  </>;
+
   return (
     <>
-      <Card strong className={cn("daily-card relative overflow-hidden p-5 sm:p-6", used && "opacity-95", className)} id="daily-free-report">
+      {pass ? <section className={styles.allowance} id="daily-free-report" aria-label="Daily free report">
+        {used ? <Link href={paidHref} className={styles.ticket} data-press="" data-used="" aria-label="Get a full report">{passBody}</Link> :
+          <button type="button" className={styles.ticket} data-press="" onClick={openDaily} aria-label="Use today’s free report">{passBody}</button>}
+        <div className={styles.reset}>
+          <span><CalendarClock size={13} aria-hidden />{resetLabel}</span>
+          {status.mode === "guest" && <Link href="/reports/new">Check your account allowance</Link>}
+        </div>
+      </section> : <Card strong className={cn("relative overflow-hidden p-5 sm:p-6", used && "opacity-95", className)} id="daily-free-report">
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-6">
           <Ring available={!used} label={status.mode === "guest" ? "daily" : "left"} />
           <div className="min-w-0 flex-1">
@@ -167,17 +200,14 @@ export function DailyReportCard({
                 <Link href={paidHref} className={buttonClasses("primary", "lg", "h-12 px-6")}>
                   <FileCheck2 className="size-4" /> Get a full report
                 </Link>
-                <p className="text-[12px] text-fg-subtle sm:text-right">Pay with Alipay or credits, any length up to {reportPricing.maxChars.toLocaleString("en-HK")} characters</p>
+                <p className="text-[12px] text-fg-subtle sm:text-right">Pay with Alipay, BEP20 USDT or credits, any length up to {reportPricing.maxChars.toLocaleString("en-HK")} characters</p>
               </>
             ) : (
               <>
                 <Button
                   size="lg"
                   className="h-12 px-6"
-                  onClick={() => {
-                    track("daily_report_clicked", { guest: status.mode === "guest" });
-                    setOpen(true);
-                  }}
+                  onClick={openDaily}
                 >
                   <Gift className="size-4" /> Use today&rsquo;s free report
                 </Button>
@@ -188,7 +218,7 @@ export function DailyReportCard({
                   </kbd>
                 </p>
                 {status.mode === "guest" && (
-                  <Link href="/reports/new" prefetch={false} className="text-[12px] text-fg-subtle underline-offset-4 hover:underline sm:text-right">
+                  <Link href="/reports/new" prefetch className="text-[12px] text-fg-subtle underline-offset-4 hover:underline sm:text-right">
                     Check your account allowance
                   </Link>
                 )}
@@ -196,7 +226,7 @@ export function DailyReportCard({
             )}
           </div>
         </div>
-      </Card>
+      </Card>}
 
       <PasteDialog
         open={open}
@@ -216,7 +246,7 @@ export function DailyReportCard({
             { label: `First ${n(freeReport.maxChars)} characters · Free`,
               detail: "Use today’s free report on this excerpt.", run: value => startFree(freeExcerpt(value)) },
             { label: tooLong ? "Full report unavailable" : `All ${n(chars)} characters · ${cost}`,
-              detail: tooLong ? `Shorten your text for a full report (up to ${n(reportPricing.maxChars)} characters).` : `Use today’s allowance. Pay for the extra ${n(chars - freeReport.maxChars)} characters with Alipay or ${formatCredits(price)}.`,
+              detail: tooLong ? `Shorten your text for a full report (up to ${n(reportPricing.maxChars)} characters).` : `Use today’s allowance. Pay for the extra ${n(chars - freeReport.maxChars)} characters with Alipay, BEP20 USDT or ${formatCredits(price)}.`,
               disabled: tooLong, run: startFull },
           ];
         }}

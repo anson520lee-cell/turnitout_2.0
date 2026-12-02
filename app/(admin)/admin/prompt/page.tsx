@@ -4,7 +4,8 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PromptEditor } from "@/components/admin/prompt-editor";
 import { ModelPicker } from "@/components/admin/model-picker";
-import { MODEL_CHOICES, getModelSetting, getScanReportSetting, listPromptVersions } from "@/lib/site-settings";
+import { getModelSetting, getScanReportSetting, listPromptVersions, writingModelChoices } from "@/lib/site-settings";
+import { writingModelProvider } from "@/lib/writing-model";
 import { dailyReportLimit, usageSummary } from "@/lib/model-usage";
 import { formatDateTime } from "@/lib/utils";
 
@@ -29,7 +30,7 @@ export default async function AdminPrompt() {
     <>
       <h1 className="text-2xl font-semibold tracking-tight">AI prompt</h1>
       <p className="mt-1 max-w-3xl text-[13px] text-fg-muted">
-        Manage the prompt and OpenAI model for new reports. Changes take effect within about 30 seconds.
+        Manage the prompt and {writingModelProvider()} model for new reports. Changes take effect within about 30 seconds.
       </p>
 
       <div className="mt-6 space-y-5">
@@ -38,7 +39,7 @@ export default async function AdminPrompt() {
             <h2 className="text-[14px] font-semibold">Model and reasoning</h2>
             {model.customModel || model.customEffort ? <Badge tone="success">Set here</Badge> : <Badge>Default</Badge>}
           </div>
-          <ModelPicker choices={MODEL_CHOICES} model={model.model} effort={model.effort} custom={model.customModel || model.customEffort} />
+          <ModelPicker choices={writingModelChoices()} model={model.model} effort={model.effort} custom={model.customModel || model.customEffort} />
         </Card>
 
         <Card className="p-5">

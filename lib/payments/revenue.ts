@@ -1,4 +1,4 @@
-import { CREDITS_PER_USD, toCredits } from "../../config/pricing";
+import { priceUsd, CREDITS_PER_USD, toCredits } from "../../config/pricing";
 
 /**
  * Money actually received, for the admin overview, in HK$ (to the cent).
@@ -28,6 +28,7 @@ export type RevenueOrderPayment = {
   orderStatus: string;
   /** For a manual method: the status of the claim this payment came from. */
   claimStatus?: string | null;
+  claimAmount?: number;
   /** The order was cancelled and its price given back to the customer as site credits. */
   refundedToCredits?: boolean;
 };
@@ -51,8 +52,10 @@ export function revenueTotals(topups: RevenueTopup[], payments: RevenueOrderPaym
     // Cancelled: only money received and kept as credits counts (once, here), never a cash refund.
     if (p.orderStatus === "cancelled" && !(p.claimStatus === "confirmed" && p.refundedToCredits)) continue;
     if (p.claimStatus === "rejected") continue;
-    if (p.claimStatus === "pending") unchecked += orderHkd(p.amount);
-    else orders += orderHkd(p.amount);
+    const cash = p.provider === "usdt_bep20" && typeof p.claimAmount === "number"
+      ? round2(priceUsd(p.claimAmount) * HKD_PER_USD) : orderHkd(p.amount);
+    if (p.claimStatus === "pending") unchecked += cash;
+    else orders += cash;
   }
   orders = round2(orders);
   unchecked = round2(unchecked);

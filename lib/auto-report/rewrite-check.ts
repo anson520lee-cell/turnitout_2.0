@@ -7,8 +7,10 @@ import { audit } from "@/lib/audit";
 import { PIECE_SIZE, reportScore, type AutoReportResult } from "./stitch";
 import { reportBasis, textHash } from "./reuse";
 import { prepareReview, reviewSystem, type ReviewPiece } from "./review";
-import { finishProductionReview, REVIEW_CONTEXT_CHARS, requestReviewPiece } from "./review-model";
-import { calibrateReview } from "./calibration";
+import {
+  finalReviewBasis, finishProductionReview, requestReviewPiece, reviewWithSolLow,
+  REVIEW_CONTEXT_CHARS, shouldReviewWithSolLow,
+} from "./review-model";
 import { earlierResult } from "./run";
 import { acceptAll, checkOutcome, reviseText, type ReportRewrite, type RewriteCheck } from "./rewrite";
 
@@ -73,8 +75,9 @@ export async function checkReportRewrite(orderId: string, userId: string): Promi
     const hash = textHash(text);
     const system = reviewSystem(prompt, true);
     const basis = reportBasis({ prompt: system, model: setting.model, effort: setting.effort, pieceSize: PIECE_SIZE });
+    let finalBasis = finalReviewBasis(basis, setting);
     // The same revised text already checked by this account (a new report on it) gives the same answer again.
-    let after = await earlierResult(userId, orderId, hash, basis);
+    let after = await earlierResult(userId, orderId, hash, finalBasis);
     if (!after) {
       const reports = await Promise.all(review.pieces.map(piece => reviewPiece(piece, system, setting.model, setting.effort)));
       const checked = finishProductionReview(review, new Map(reports.flatMap((read, idx) => read ? [[idx, read]] : [])));
@@ -82,13 +85,19 @@ export async function checkReportRewrite(orderId: string, userId: string): Promi
         await release();
         return { ok: false, reason: "unavailable" };
       }
-      after = { ...checked, reuse: { text: hash, basis } };
+      let checkedResult = checked;
+      if (shouldReviewWithSolLow(checked, setting)) {
+        const confirmed = await reviewWithSolLow(checked, review, prompt, now.getTime() + LEASE_MS - 5_000);
+        if (confirmed) checkedResult = confirmed;
+        else finalBasis = basis;
+      }
+      after = { ...checkedResult, reuse: { text: hash, basis: finalBasis } };
     }
     const check: RewriteCheck = { checkedAt: new Date().toISOString(), score: reportScore(after.summary), ...checkOutcome(trial, after), result: after };
     const round = rewrite.pending?.round ?? 1;
     const scores = [...(rewrite.scores ?? (rewrite.check ? [rewrite.check.score] : [])), check.score];
     // Compare on the same scale when a draft was checked before a scorer update.
-    const earlier = rewrite.check?.result && calibrateReview(rewrite.check.result);
+    const earlier = rewrite.check?.result;
     const priorScore = earlier ? reportScore(earlier.summary) : rewrite.check?.score;
     const better = priorScore === undefined || check.score < priorScore;
     const rest: ReportRewrite = { ...rewrite };

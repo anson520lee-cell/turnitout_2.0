@@ -5,7 +5,7 @@ import { periods, summarize, type Receipt, type Use } from "@/lib/analytics/busi
 export const metadata = { title: "Business analytics preview", robots: { index: false, follow: false } };
 
 export default async function Preview({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
-  if (process.env.VERCEL_ENV === "production") notFound();
+  if (process.env.VERCEL_ENV === "production" || process.env.APP_DEPLOYMENT_ENV === "production") notFound();
   const { period: requested } = await searchParams;
   const period = periods.find(p => p === requested) ?? "30";
   const now = Date.UTC(2026, 10, 25, 12);

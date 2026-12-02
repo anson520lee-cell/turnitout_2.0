@@ -62,7 +62,7 @@ export default async function AppPreviewOrder({ params, searchParams }: PageProp
             <Card strong className="mb-5 p-5 sm:p-7">
               <h2 className="text-[15px] font-semibold">Waiting for payment confirmation</h2>
               <p className="mt-2 text-[13px] text-fg-muted">Demo order. You can try the refresh behaviour here.</p>
-              <AutoRefresh every={5_000} maxEvery={30_000} className="mt-5" />
+              <AutoRefresh every={5_000} className="mt-5" />
             </Card>
           )}
           <OrderDetails order={order} file={null} payments={[]} />

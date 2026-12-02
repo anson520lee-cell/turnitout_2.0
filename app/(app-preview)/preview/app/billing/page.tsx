@@ -13,7 +13,7 @@ export default function AppPreviewBilling() {
       topups={demoTopups}
       txs={demoTransactions}
       cryptoByTopup={new Map()}
-      topUp={<TopUpPanel stripe={false} reference="ZP-PREVIEW" cryptoCoins={[]} />}
+      topUp={<><p className="mb-4 text-[12px] text-fg-muted">Checkout preview. Try the form without transferring funds.</p><TopUpPanel preview stripe={false} reference="ZP-PREVIEW" cryptoCoins={[]} /></>}
     />
   );
 }

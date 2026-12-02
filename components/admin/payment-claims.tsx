@@ -9,6 +9,8 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { FormMessage, Input } from "@/components/ui/field";
 import { CopyValue } from "@/components/orders/copy-value";
+import { PayerMatch } from "./payer-match";
+import { bep20 } from "@/config/bep20";
 import { orderAmountParts, orderAmountText, paymentMethodLabel } from "@/config/payments";
 import { formatDateTime, shortId } from "@/lib/utils";
 import type { PaymentClaim } from "@/types/domain";
@@ -25,6 +27,7 @@ const creditsText = (n: number) => `${n} credit${n === 1 ? "" : "s"}`;
  */
 export function ClaimActions({ claim, orderPrice, held = 0, started = false }: { claim: PaymentClaim; orderPrice: number; held?: number; started?: boolean }) {
   const router = useRouter();
+  const [matched, setMatched] = useState(false);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; message: string } | null>(null);
   const [pending, start] = useTransition();
@@ -36,7 +39,7 @@ export function ClaimActions({ claim, orderPrice, held = 0, started = false }: {
       setMsg(null);
       try {
         const fn = kind === "confirm" ? confirmPaymentClaim : rejectPaymentClaim;
-        const r = await fn({ claimId: claim.id, note });
+        const r = await fn({ claimId: claim.id, note, payerMatched: matched });
         const done = started
           ? kind === "confirm" ? "Checked. Nothing else to do." : "Marked not received. This account can\u2019t pay by Alipay any more."
           : kind === "confirm" ? "Confirmed. The order is paid; the customer\u2019s report starts on their order page." : "Rejected. The customer can submit again.";
@@ -52,6 +55,7 @@ export function ClaimActions({ claim, orderPrice, held = 0, started = false }: {
       {!started && claim.amount + held * 100 !== orderPrice && (
         <p className="mb-2 text-[12px] text-warn">Claim amount{held ? ` plus ${creditsText(held)}` : ""} differs from the order price ({orderAmountText(claim.method, orderPrice)}).</p>
       )}
+      {claim.method === bep20.method && <PayerMatch hash={claim.payer_reference} checked={matched} onChange={setMatched} />}
       <label htmlFor={`note-${claim.id}`} className="sr-only">Note to customer</label>
       <Input
         id={`note-${claim.id}`}
@@ -66,7 +70,7 @@ export function ClaimActions({ claim, orderPrice, held = 0, started = false }: {
         <Button
           size="sm"
           loading={pending && which === "confirm"}
-          disabled={pending}
+          disabled={pending || (claim.method === bep20.method && !matched)}
           onClick={() => {
             const amount = orderAmountParts(claim.method, claim.amount).main;
             if (started) return run("confirm");

@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
 import { topUp } from "@/config/pricing";
+import { newCryptoPaymentsPaused } from "@/lib/env";
 import { COINS, findCoin, num, type Coin, type NpStatus, type PaymentPayload } from "./core";
 import { applyPaymentUpdate, type ApplyResult, type Store, type StoredPayment } from "./apply";
 
@@ -10,6 +11,7 @@ import { applyPaymentUpdate, type ApplyResult, type Store, type StoredPayment } 
  * server environment only:
  *   NOWPAYMENTS_API_KEY     account API key
  *   NOWPAYMENTS_IPN_SECRET  secret that signs webhooks (IPN)
+ *   NOWPAYMENTS_ACCEPT_NEW_PAYMENTS=false pauses checkout while existing payments still update
  *   NOWPAYMENTS_API_URL     optional; default is the live API. For the sandbox
  *                           use https://api-sandbox.nowpayments.io/v1
  *   NOWPAYMENTS_MOCK=true   development only: fake payments, no real API
@@ -20,7 +22,8 @@ export function isMockMode(): boolean {
   return process.env.NODE_ENV !== "production" && process.env.NOWPAYMENTS_MOCK === "true";
 }
 
-export function isNowPaymentsConfigured(): boolean {
+export function acceptsNewCryptoPayments(): boolean {
+  if (newCryptoPaymentsPaused()) return false;
   if (isMockMode()) return true;
   return Boolean(process.env.NOWPAYMENTS_API_KEY && process.env.NOWPAYMENTS_IPN_SECRET);
 }

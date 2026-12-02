@@ -7,9 +7,12 @@ import { Card } from "@/components/ui/card";
 import { Container } from "@/components/ui/section";
 import { ReportScan } from "@/components/reports/scan/report-scan";
 import { useDemoReportFeed } from "@/components/reports/scan/use-report-feed";
+import { INTRO_MS, reportScanEndMs, scanPlan } from "@/lib/auto-report/scan-script";
 import { demoResult, demoText } from "./demo";
 
-export function ReportScanPreview({ speed, skipIntro, late }: { speed: number; skipIntro: boolean; late: boolean }) {
+type PreviewArrival = "early" | "near-end" | "overrun";
+
+export function ReportScanPreview({ speed, skipIntro, arrival }: { speed: number; skipIntro: boolean; arrival: PreviewArrival }) {
   const [run, setRun] = useState(1);
   const [over, setOver] = useState(false);
   return (
@@ -31,7 +34,7 @@ export function ReportScanPreview({ speed, skipIntro, late }: { speed: number; s
               </Button>
             </div>
           ) : (
-            <Demo key={run} speed={speed} skipIntro={skipIntro} late={late} onFinish={() => setOver(true)} />
+            <Demo key={run} speed={speed} skipIntro={skipIntro} arrival={arrival} onFinish={() => setOver(true)} />
           )}
         </Card>
       </Container>
@@ -39,9 +42,10 @@ export function ReportScanPreview({ speed, skipIntro, late }: { speed: number; s
   );
 }
 
-function Demo({ speed, skipIntro, late, onFinish }: { speed: number; skipIntro: boolean; late: boolean; onFinish: () => void }) {
+function Demo({ speed, skipIntro, arrival, onFinish }: { speed: number; skipIntro: boolean; arrival: PreviewArrival; onFinish: () => void }) {
   const result = useMemo(() => demoResult(), []);
-  // The real reviewer usually answers within the opening sequence; ?late=1 shows the scan waiting for it.
-  const feed = useDemoReportFeed(result, (late ? 70_000 : 9_000) / speed);
+  const endMs = reportScanEndMs(scanPlan(demoText), skipIntro ? 0 : INTRO_MS);
+  const responseMs = arrival === "overrun" ? endMs + 30_000 : arrival === "near-end" ? endMs - 14_000 : 9_000;
+  const feed = useDemoReportFeed(result, responseMs / speed);
   return <ReportScan text={demoText} feed={feed} title="Example: Urban transport essay" reference="Preview session" onFinish={onFinish} speed={speed} skipIntro={skipIntro} />;
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { AutoReportResult } from "@/lib/auto-report/stitch";
+import { withoutReportCalibration, type AutoReportResult } from "@/lib/auto-report/stitch";
 import type { ReportRewrite } from "@/lib/auto-report/rewrite";
 import type {
   Order,
@@ -63,7 +63,7 @@ export async function getAutoReport(orderId: string): Promise<{ status: "running
     .select("status,result,updated_at")
     .eq("order_id", orderId)
     .maybeSingle<{ status: "running" | "done" | "failed"; result: AutoReportResult | null; updated_at: string }>();
-  return data ? { status: data.status, result: data.result, updatedAt: data.updated_at } : null;
+  return data ? { status: data.status, result: data.result && withoutReportCalibration(data.result), updatedAt: data.updated_at } : null;
 }
 
 /**

@@ -9,7 +9,7 @@ import { isStripeConfigured, devPaymentsEnabled } from "@/lib/env";
 import { notificationChannels } from "@/lib/notify";
 import { getScreeningProvider } from "@/lib/screening";
 import { trustsProxyHeaders } from "@/lib/network";
-import { writingModelEnabled } from "@/lib/writing-model";
+import { writingModelEnabled, writingModelProvider } from "@/lib/writing-model";
 import { getModelSetting } from "@/lib/site-settings";
 import { localModelEnabled, workerStatus } from "@/lib/local-model/jobs";
 import { formatDateTime } from "@/lib/utils";
@@ -36,6 +36,7 @@ const env = (name: string) => <code className="font-mono text-[12px] text-fg">{n
 export default async function AdminSettings() {
   await assertAdmin();
   const provider = getScreeningProvider();
+  const modelProvider = writingModelProvider();
   const channels = notificationChannels();
   const [worker, model] = await Promise.all([workerStatus(), getModelSetting()]);
   const rows: [string, React.ReactNode][] = [
@@ -48,7 +49,7 @@ export default async function AdminSettings() {
         : off("One shared allowance: set TRUST_PROXY_IP_HEADERS if your host overwrites X-Forwarded-For"),
     ],
     [
-      "Writing model (OpenAI)",
+      `Writing model (${modelProvider})`,
       <div key="m" className="space-y-1">
         {writingModelEnabled()
           ? on(`On · ${model.model}`)
@@ -58,7 +59,7 @@ export default async function AdminSettings() {
             ? on(`Online${worker.model ? ` · ${worker.model}` : ""}`)
             : off(worker.lastSeenAt ? `Offline · last seen ${formatDateTime(worker.lastSeenAt)}` : "Waiting for the worker to connect")}
         <p className="text-[12px] text-fg-subtle">
-          Set {env("OPENAI_API_KEY")} in Vercel to enable report generation.
+          Set {env(modelProvider === "DeepSeek" ? "DEEPSEEK_API_KEY" : "OPENAI_API_KEY")} in the hosting environment to enable report generation.
         </p>
       </div>,
     ],

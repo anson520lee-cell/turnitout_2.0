@@ -1585,10 +1585,6 @@ html[data-interactive] [data-depth] {
 .scan-chip[data-c="accent"] { --c: var(--color-accent); }
 .scan-chip-dot { width: 6px; height: 6px; border-radius: 2px; background: var(--c); box-shadow: 0 0 8px var(--c); animation: hud-blink 1.6s ease-in-out infinite; }
 
-.scan-readout[data-dir="up"] .scan-delta { color: var(--color-risk); }
-.scan-readout[data-dir="down"] .scan-delta { color: var(--color-ok); }
-.scan-readout[data-dir="flat"] .scan-delta { color: var(--color-fg-subtle); }
-.scan-delta { transition: color 0.3s ease; }
 .scan-rate-num { text-shadow: 0 0 24px rgb(91 140 255 / 0.45); }
 .scan-rate-land { animation: scan-land 0.9s cubic-bezier(0.2, 0.9, 0.2, 1); }
 @keyframes scan-land { 0% { transform: scale(1.18); text-shadow: 0 0 40px rgb(255 255 255 / 0.8); } 100% { transform: scale(1); } }

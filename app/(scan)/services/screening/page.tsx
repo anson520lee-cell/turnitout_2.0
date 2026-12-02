@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ScreeningRequest } from "@/components/orders/screening-request";
 import { reportFromLabel, reportRateLabel } from "@/config/services";
+import { getFreeReportStatus } from "@/lib/free-report";
 
 export const metadata: Metadata = {
   title: "Get a report",
@@ -8,6 +9,6 @@ export const metadata: Metadata = {
   alternates: { canonical: "/services/screening" },
 };
 
-export default function Page() {
-  return <ScreeningRequest status={{ mode: "guest" }} />;
+export default async function Page() {
+  return <ScreeningRequest status={await getFreeReportStatus()} />;
 }

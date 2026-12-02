@@ -11,6 +11,7 @@ import { headers } from "next/headers";
  * server-side salt, only the hash is stored, and neither is logged.
  *
  * Which address:
+ * - On a Cloudflare Worker, use only Cloudflare's `cf-connecting-ip` header.
  * - The first entry of `x-forwarded-for`, else `x-real-ip`, but only where a
  *   proxy we trust sets them: on Vercel (`VERCEL` is set), which overwrites
  *   any value the visitor sends, or where `TRUST_PROXY_IP_HEADERS=true` says
@@ -57,7 +58,7 @@ function bucketFor(raw: string | null | undefined): string {
 
 /** Whether visitor addresses come from proxy headers (else one shared bucket). */
 export function trustsProxyHeaders(): boolean {
-  return Boolean(process.env.VERCEL) || process.env.TRUST_PROXY_IP_HEADERS === "true";
+  return process.env.APP_HOST === "cloudflare" || Boolean(process.env.VERCEL) || process.env.TRUST_PROXY_IP_HEADERS === "true";
 }
 
 /** The salted hash of the visitor's address bucket . */
@@ -65,8 +66,12 @@ export async function ipHash(): Promise<string> {
   let bucket = "unknown";
   if (trustsProxyHeaders()) {
     const h = await headers();
-    const forwarded = h.get("x-forwarded-for")?.split(",")[0];
-    bucket = bucketFor(forwarded || h.get("x-real-ip"));
+    if (process.env.APP_HOST === "cloudflare") {
+      bucket = bucketFor(h.get("cf-connecting-ip"));
+    } else {
+      const forwarded = h.get("x-forwarded-for")?.split(",")[0];
+      bucket = bucketFor(forwarded || h.get("x-real-ip"));
+    }
   }
   // 64 hex characters, which the table's check constraint requires.
   return createHash("sha256").update(salt()).update(bucket).digest("hex");

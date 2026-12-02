@@ -13,6 +13,11 @@ import { markOrderPaid } from "@/lib/payments/fulfil";
 import { enqueueRefinementDraft } from "@/lib/local-model/jobs";
 import { notifyOwner } from "@/lib/notify";
 import { uploads } from "@/config/app";
+import { bep20 } from "@/config/bep20";
+import { priceUsd } from "@/config/pricing";
+import { chunkText } from "@/lib/chunking";
+import { PIECE_SIZE } from "@/lib/auto-report/stitch";
+import { checkBep20Receipt } from "@/lib/payments/bep20";
 import { manualPayments, orderAmountText } from "@/config/payments";
 import { serviceLabels } from "@/config/services";
 import { shortId } from "@/lib/utils";
@@ -48,6 +53,42 @@ async function customerEmail(userId: string): Promise<string | undefined> {
   return data?.email;
 }
 
+async function notifyConfirmed(order: Order, claim: PaymentClaim): Promise<Result> {
+  notifyOwner("payment_confirmed", {
+    order: shortId(order.id),
+    service: serviceLabels[order.service_type],
+    method: manualPayments[claim.method]?.label ?? claim.method,
+    amount: orderAmountText(claim.method, claim.method === bep20.method ? claim.amount : order.price),
+    email: await customerEmail(order.user_id),
+  });
+  notifyCustomer(order.user_id, "order_paid", { order: shortId(order.id), id: order.id, service: serviceLabels[order.service_type] });
+  refresh(order.id);
+  return { ok: true };
+}
+
+async function notifyRejected(claim: PaymentClaim): Promise<Result> {
+  notifyOwner("payment_rejected", {
+    order: shortId(claim.order_id),
+    method: manualPayments[claim.method]?.label ?? claim.method,
+    amount: orderAmountText(claim.method, claim.amount),
+    email: await customerEmail(claim.user_id),
+  });
+  refresh(claim.order_id);
+  return { ok: true };
+}
+
+async function reviewBep20(claim: PaymentClaim, admin: string, note: string | undefined, accepted: boolean, order?: Order): Promise<Result> {
+  const pieces = accepted && order?.source_text ? chunkText(order.source_text, PIECE_SIZE).length : 0;
+  const db = createAdminClient();
+  const { data, error } = await db.rpc("review_bep20_order_claim", {
+    p_claim: claim.id, p_admin: admin, p_accept: accepted, p_note: note || null,
+    p_amount: claim.amount, p_piece_size: PIECE_SIZE, p_pieces: pieces,
+  });
+  if (error || data === null) return { ok: false, message: "The review could not be saved. Refresh the order and check its price and payment status before retrying." };
+  if (data === -1) return { ok: false, message: "This claim has already been reviewed." };
+  return { ok: true };
+}
+
 /**
  * The admin has found the customer's Alipay / PayMe / bank payment. Claims the
  * review first (pending → confirmed, conditionally, so two admins can't both
@@ -63,6 +104,15 @@ export async function confirmPaymentClaim(input: unknown): Promise<Result> {
   if (claim.status !== "pending") return { ok: false, message: "This claim has already been reviewed." };
   const order = await loadOrder(claim.order_id);
   if (!order) return { ok: false, message: "Order not found." };
+  if (claim.method === bep20.method) {
+    const issue = await checkBep20Receipt(claim.payer_reference, priceUsd(claim.amount), parsed.data.payerMatched === true);
+    if (issue) return { ok: false, message: issue };
+    if (order.status !== "awaiting_payment") {
+      return { ok: false, message: "This order has already closed. Check for a second payment and arrange a refund if necessary." };
+    }
+    const review = await reviewBep20(claim, admin.id, parsed.data.note, true, order);
+    return review.ok ? notifyConfirmed(order, claim) : review;
+  }
   if (order.status !== "awaiting_payment" && (await startedOnClaim(claim))) {
     // The report already started on this claim: the money was found, so only the claim is closed.
     const db = createAdminClient();
@@ -146,16 +196,7 @@ export async function confirmPaymentClaim(input: unknown): Promise<Result> {
   }
 
   await audit("payment_claim_confirmed", { actorId: admin.id, orderId: order.id, detail: { claim: claim.id, method: claim.method } });
-  notifyOwner("payment_confirmed", {
-    order: shortId(order.id),
-    service: serviceLabels[order.service_type],
-    method: manualPayments[claim.method]?.label ?? claim.method,
-    amount: orderAmountText(claim.method, order.price),
-    email: await customerEmail(order.user_id),
-  });
-  notifyCustomer(order.user_id, "order_paid", { order: shortId(order.id), id: order.id, service: serviceLabels[order.service_type] });
-  refresh(order.id);
-  return { ok: true };
+  return notifyConfirmed(order, claim);
 }
 
 /**
@@ -170,6 +211,10 @@ export async function rejectPaymentClaim(input: unknown): Promise<Result> {
   const claim = await loadClaim(parsed.data.claimId);
   if (!claim) return { ok: false, message: "Payment claim not found." };
   if (claim.status !== "pending") return { ok: false, message: "This claim has already been reviewed." };
+  if (claim.method === bep20.method) {
+    const review = await reviewBep20(claim, admin.id, parsed.data.note, false);
+    return review.ok ? notifyRejected(claim) : review;
+  }
   if (await startedOnClaim(claim)) return markClaimFake(admin.id, claim, parsed.data.note);
 
   const db = createAdminClient();
@@ -186,17 +231,10 @@ export async function rejectPaymentClaim(input: unknown): Promise<Result> {
     .select("id");
   if (!done?.length) return { ok: false, message: "This claim has already been reviewed." };
   // Any credits taken from the customer's balance for this order go back to them.
-  const returned = await releaseHeldCredits(claim.order_id, claim.user_id, "Alipay payment not confirmed");
+  const returned = await releaseHeldCredits(claim.order_id, claim.user_id, manualPayments[claim.method].label + " payment not confirmed");
 
   await audit("payment_claim_rejected", { actorId: admin.id, orderId: claim.order_id, detail: { claim: claim.id, method: claim.method, creditsReturned: returned } });
-  notifyOwner("payment_rejected", {
-    order: shortId(claim.order_id),
-    method: manualPayments[claim.method]?.label ?? claim.method,
-    amount: orderAmountText(claim.method, claim.amount),
-    email: await customerEmail(claim.user_id),
-  });
-  refresh(claim.order_id);
-  return { ok: true };
+  return notifyRejected(claim);
 }
 
 /**

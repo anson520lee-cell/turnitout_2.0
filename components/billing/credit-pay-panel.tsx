@@ -74,7 +74,7 @@ export function CreditPayPanel({
           <Coins className="size-4" /> Pay {n(price)} credits
         </Button>
       ) : (
-        <Link href={`/billing?need=${suggestedUsd}`} className={buttonClasses("primary", "lg", "mt-5 w-full")}>
+        <Link href={`/billing?need=${suggestedUsd}`} className={buttonClasses("primary", "lg", "mt-5 w-full max-sm:h-auto max-sm:min-h-12 max-sm:whitespace-normal max-sm:px-3 max-sm:py-2")}>
           <Wallet className="size-4" /> Top up credits
         </Link>
       )}

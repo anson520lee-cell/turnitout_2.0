@@ -11,7 +11,8 @@
 
 import { chunkSentences } from "@/lib/chunking";
 import { splitReviewSentences, splitSentences } from "@/lib/recheck";
-import { PIECE_SIZE, SCORE_BANDS, overallFor, type AutoReportResult, type Level, type Overall, type ReportSentence, type ScoreCurve } from "./stitch";
+import { PIECE_SIZE, SCORE_BANDS, reportScore, type AutoReportResult, type Level, type ReportSentence } from "./stitch";
+import { REVIEW_CONCURRENCY, REVIEW_TIMEOUT_MS, SOL_REVIEW_TIMEOUT_MS } from "./review-limits";
 
 export interface ScanSentence {
   /** 1-based place in the whole text, as in the report. */
@@ -99,6 +100,15 @@ export function scanDurationMs(chars: number): number {
 /** How long the opening sequence runs before the scan starts. */
 export const INTRO_MS = 24_000;
 
+const REVIEW_HANDOFF_MS = 5_000;
+
+/** Schedule the ending before the review starts, allowing every Luna batch and a whole-draft Sol review. */
+export function reportScanEndMs(plan: Pick<ScanPlan, "chars" | "pieces">, introMs = INTRO_MS): number {
+  const batches = Math.ceil(plan.pieces / REVIEW_CONCURRENCY);
+  const reviewMs = batches * (REVIEW_TIMEOUT_MS + REVIEW_HANDOFF_MS) + SOL_REVIEW_TIMEOUT_MS + REVIEW_HANDOFF_MS;
+  return Math.max(introMs + scanDurationMs(plan.chars), reviewMs);
+}
+
 /** Where the scan is after `fraction` (0 to 1) of its run: the sentence being read, and how far into it. */
 export function scanPosition(plan: ScanPlan, fraction: number): { index: number; within: number } {
   const list = plan.sentences;
@@ -124,38 +134,9 @@ export function ratingsBySentence(result: AutoReportResult): Map<number, ReportS
 
 export const isFlagged = (r: Level | undefined) => r === "high" || r === "medium";
 
-/**
- * prefix[k] = flagged sentences among the first k, from the report's ratings. With `countedOnly` (reports that mark
- * which sentences count toward the AI score) only those are counted, so the live rate ends on the report's own basis.
- */
-export function flaggedPrefix(plan: ScanPlan, ratings: Map<number, ReportSentence>, countedOnly = false): number[] {
-  const out = [0];
-  plan.sentences.forEach((x, i) => {
-    const r = ratings.get(x.n);
-    out.push(out[i] + ((countedOnly ? r?.counts : isFlagged(r?.risk)) ? 1 : 0));
-  });
-  return out;
-}
-
-/**
- * The live AI rate when the scan has shown `at` sentences (a fraction means it
- * is part-way through one): the share of the sentences shown so far that the
- * report flags. It goes up on a flagged sentence and down on a clear one, word
- * by word, and once every sentence is shown it is exactly the report's own
- * figure. Until two sentences are finished there is too little to show.
- */
-export function liveEstimate(prefix: number[], total: number, finalShare: number, at: number): number | null {
-  if (total <= 0 || at >= total) return total > 0 ? finalShare : null;
-  if (at < 2) return null;
-  const k = Math.floor(at);
-  const frac = at - k;
-  const raw = (prefix[k] + (prefix[k + 1] - prefix[k]) * frac) / at;
-  // Over the last sentence, meet the report's figure exactly (they only differ if the report counted sentences differently).
-  return at > total - 1 ? raw + (finalShare - raw) * (at - (total - 1)) : raw;
-}
-
-export function bandFor(rate: number, curve?: ScoreCurve): Overall {
-  return overallFor(rate, curve);
+/** Show the report's whole-document score once the scan starts revealing ratings. */
+export function scanScore(result: AutoReportResult | null, revealed: number): number | null {
+  return result && revealed > 0 ? reportScore(result.summary) : null;
 }
 
 export { SCORE_BANDS };

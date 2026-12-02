@@ -9,6 +9,7 @@ import { FormMessage } from "@/components/ui/field";
 import { WaitingAnimation } from "@/components/ui/waiting";
 import { ManualMethod } from "@/components/orders/payment-panel";
 import { methodIcons } from "@/components/orders/payment-methods";
+import { bep20, bep20TopupError, usdtAmount } from "@/config/bep20";
 import { enabledManualPayments, hkdAmount, isCryptoMethod, isPayFirstTopupMethod, type ManualPaymentMethod } from "@/config/payments";
 import { CREDITS_PER_USD, formatUSD, reportPrice, topUp, topUpAmountError, topUpBonusPercent, usdToCredits, toCredits } from "@/config/pricing";
 import { cn } from "@/lib/utils";
@@ -38,26 +39,28 @@ const OTHER_PRESETS = topUp.presetsOtherUsd as readonly number[];
  * as the payment details are sent and checked afterwards (`instantCredit`: false when an earlier
  * payment from this account was found missing, so this one waits for an admin).
  */
-export function TopUpPanel({ stripe, reference, initialUsd, cryptoCoins = [], instantCredit = false }: { stripe: boolean; reference: string; initialUsd?: number; cryptoCoins?: CryptoCoin[]; instantCredit?: boolean }) {
+export function TopUpPanel({ stripe, reference, initialUsd, initialMethod, cryptoCoins = [], instantCredit = false, preview = false }: { stripe: boolean; reference: string; initialUsd?: number; initialMethod?: ManualPaymentMethod; preview?: boolean; cryptoCoins?: CryptoCoin[]; instantCredit?: boolean }) {
   const router = useRouter();
   const auto = cryptoCoins.length > 0;
   // With automatic crypto (NOWPayments) on, the hand-confirmed crypto tabs are redundant.
-  const manual = enabledManualPayments().filter((m) => !(auto && isCryptoMethod(m.id)));
+  const manual = enabledManualPayments().filter(m => m.id === bep20.method || !auto || !isCryptoMethod(m.id));
   const tabs: Tab[] = [...(stripe ? (["card"] as const) : []), ...(auto ? (["crypto"] as const) : []), ...manual.map((m) => m.id)];
   const [coin, setCoin] = useState<string>(cryptoCoins[0]?.id ?? "");
-  const [tab, setTab] = useState<Tab>(tabs[0] ?? "card");
-  const [usd, setUsd] = useState<number | null>(initialUsd && !topUpAmountError(initialUsd) ? initialUsd : DEFAULT_USD);
+  const [tab, setTab] = useState<Tab>(initialMethod && tabs.includes(initialMethod) ? initialMethod : tabs[0] ?? "card");
+  const [usd, setUsd] = useState<number | null>(initialUsd && !bep20TopupError(initialUsd) ? initialUsd : DEFAULT_USD);
   const [custom, setCustom] = useState(initialUsd && !CRYPTO_PRESETS.includes(initialUsd) && !topUpAmountError(initialUsd) ? String(initialUsd) : "");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [claimPending, setClaimPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [credited, setCredited] = useState(false);
 
   const crypto = tab === "crypto" || (tab !== "card" && isCryptoMethod(tab));
-  const presets = crypto ? CRYPTO_PRESETS : OTHER_PRESETS;
+  const directCrypto = tab === bep20.method;
+  const presets = crypto && !directCrypto ? CRYPTO_PRESETS : OTHER_PRESETS;
   const isPreset = usd !== null && presets.includes(usd);
   const problem =
-    usd === null ? "Enter a whole number of US dollars." : topUpAmountError(usd, crypto) ?? (!crypto && !isPreset ? "Choose one of the amounts above." : null);
+    usd === null ? "Enter a whole number of US dollars." : directCrypto ? bep20TopupError(usd) : topUpAmountError(usd, crypto) ?? (!crypto && !isPreset ? "Choose one of the amounts above." : null);
   // Each coin has its own floor at NOWPayments; a smaller amount would only fail on the next screen.
   const coinMin = tab === "crypto" ? cryptoCoins.find((c) => c.id === coin)?.minUsd ?? null : null;
   const belowCoinMin = coinMin !== null && usd !== null && usd < Math.ceil(coinMin);
@@ -73,7 +76,7 @@ export function TopUpPanel({ stripe, reference, initialUsd, cryptoCoins = [], in
     setError(null);
     // Custom amounts are for crypto only, and each kind of method has its own smallest amount: fall back to a preset.
     const toCrypto = t === "crypto" || (t !== "card" && isCryptoMethod(t));
-    if (usd !== null && (topUpAmountError(usd, toCrypto) || (!toCrypto && !OTHER_PRESETS.includes(usd)))) {
+    if (usd !== null && (t === bep20.method ? bep20TopupError(usd) : topUpAmountError(usd, toCrypto) || (!toCrypto && !OTHER_PRESETS.includes(usd)))) {
       setUsd(DEFAULT_USD);
       setCustom("");
     }
@@ -114,6 +117,7 @@ export function TopUpPanel({ stripe, reference, initialUsd, cryptoCoins = [], in
           return (
             <button
               key={n}
+              disabled={claimPending || pending}
               type="button"
               data-press
               onClick={() => {
@@ -143,6 +147,7 @@ export function TopUpPanel({ stripe, reference, initialUsd, cryptoCoins = [], in
             <span className="text-fg-subtle">US$</span>
             <input
               inputMode="numeric"
+              disabled={claimPending || pending}
               value={custom}
               onChange={(e) => {
                 const v = e.target.value.replace(/[^\d]/g, "").slice(0, 5);
@@ -177,13 +182,14 @@ export function TopUpPanel({ stripe, reference, initialUsd, cryptoCoins = [], in
         <div role="tablist" aria-label="Payment method" className="mt-2 flex flex-wrap gap-1.5 rounded-2xl border border-[var(--line)] bg-ink-900/50 p-1.5">
           {tabs.map((t) => {
             const Icon = t === "crypto" ? Bitcoin : methodIcons[t];
-            const label = t === "card" ? "Card / Google Pay" : t === "crypto" ? "Crypto · USDT / USDC / BTC" : manual.find((m) => m.id === t)?.label;
+            const label = t === "card" ? "Card / Google Pay" : t === "crypto" ? "Crypto · USDT / USDC / BTC" : t === bep20.method ? "Pay with crypto" : manual.find((m) => m.id === t)?.label;
             const active = t === tab;
             return (
               <button
                 key={t}
                 type="button"
                 role="tab"
+                disabled={claimPending || pending}
                 data-press
                 aria-selected={active}
                 onClick={() => pickTab(t)}
@@ -225,12 +231,13 @@ export function TopUpPanel({ stripe, reference, initialUsd, cryptoCoins = [], in
             <ManualMethod
               key={`${current.id}-${usd}`}
               method={current}
-              amountLabel={!amountReady ? "Choose an amount" : hkd !== null ? `HK$${hkd.toLocaleString("en-HK")}` : formatUSD(usd)}
+              amountLabel={!amountReady ? "Choose an amount" : current.id === bep20.method ? usdtAmount(usd) : hkd !== null ? `HK$${hkd.toLocaleString("en-HK")}` : formatUSD(usd)}
               amountCopy={!amountReady ? "" : hkd !== null ? String(hkd) : String(usd)}
-              amountSub={amountReady && hkd !== null ? `= ${formatUSD(usd)}` : undefined}
+              amountSub={amountReady && (hkd !== null || current.id === bep20.method) ? `= ${formatUSD(usd)}` : undefined}
               reference={reference}
-              disabled={pending || Boolean(problem)}
-              submit={(m, ref) => submitTopupClaim(usd ?? 0, m, ref)}
+              disabled={claimPending || pending || Boolean(problem)}
+              onSubmittingChange={setClaimPending}
+              submit={(m, ref) => preview ? Promise.resolve({ ok: false, message: "Preview only. No payment was submitted." }) : submitTopupClaim(usd ?? 0, m, ref)}
               onSubmitted={(added) => {
                 track("topup_claim_submitted", { method: current.id });
                 setCredited(Boolean(added));
@@ -258,6 +265,7 @@ export function TopUpPanel({ stripe, reference, initialUsd, cryptoCoins = [], in
                   setError(null);
                   track("topup_checkout_started");
                   start(async () => {
+                    if (preview) { setError("Preview only. No payment was created."); return; }
                     const res = await startTopupCheckout(usd ?? 0);
                     if (res && !res.ok) setError(res.message);
                   });
@@ -309,6 +317,7 @@ export function TopUpPanel({ stripe, reference, initialUsd, cryptoCoins = [], in
                   setError(null);
                   track("crypto_payment_started", { coin });
                   start(async () => {
+                    if (preview) { setError("Preview only. No payment was created."); return; }
                     const res = await startCryptoPayment(usd ?? 0, coin);
                     if (res.ok) router.push(`/billing/crypto/${res.id}`);
                     else setError(res.message);

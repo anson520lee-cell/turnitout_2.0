@@ -68,7 +68,7 @@ export function CryptoPaymentView({ initial, qr, poll = true }: { initial: Crypt
     let stop = false;
     let inFlight = false;
     const run = async () => {
-      if (inFlight || document.visibilityState !== "visible") return;
+      if (inFlight) return;
       inFlight = true;
       try {
         const r = await fetch(`/api/payments/nowpayments/status/${initial.id}`, { cache: "no-store" });
@@ -82,7 +82,9 @@ export function CryptoPaymentView({ initial, qr, poll = true }: { initial: Crypt
       }
     };
     const t = setInterval(run, 5000);
-    const onVisibility = () => void run();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void run();
+    };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stop = true;

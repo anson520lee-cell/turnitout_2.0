@@ -49,7 +49,7 @@ export function OrdersView({
         title="Orders"
         body="Your reports, with their live status."
         actions={
-          <Link href={reportHref} prefetch={false} className={buttonClasses("primary", "md")}>
+          <Link href={reportHref} prefetch className={buttonClasses("primary", "md")}>
             Get a report
           </Link>
         }
@@ -79,7 +79,7 @@ export function OrdersView({
           title={filter === "all" ? "No orders yet" : "Nothing here"}
           body={filter === "all" ? "Get a report to get started." : "No orders match this filter."}
           action={
-            <Link href={reportHref} prefetch={false} className={buttonClasses("secondary", "sm")}>
+            <Link href={reportHref} prefetch className={buttonClasses("secondary", "sm")}>
               Get a report
             </Link>
           }

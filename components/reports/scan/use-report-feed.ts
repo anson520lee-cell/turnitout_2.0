@@ -21,8 +21,8 @@ const START: ReportFeed = { state: "running", reviewed: 0, total: 0, paused: fal
 /**
  * Keeps an automatic report moving while the page is open: asks the server to
  * review some more pieces and reports how far it got, until the report is done
- * (with the finished report) or has failed. While the tab is hidden the
- * background runner can pick up the saved progress.
+ * (with the finished report) or has failed. Progress is saved so it can
+ * resume if the user closes the page or the browser suspends the tab.
  */
 export function useLiveReportFeed(orderId: string | null): ReportFeed {
   const [feed, setFeed] = useState<ReportFeed>(START);
@@ -35,7 +35,7 @@ export function useLiveReportFeed(orderId: string | null): ReportFeed {
     let misses = 0;
 
     const advance = async () => {
-      if (stopped || finished || inFlight || document.visibilityState !== "visible") return;
+      if (stopped || finished || inFlight) return;
       inFlight = true;
       let wait = 1_000;
       try {
@@ -55,12 +55,13 @@ export function useLiveReportFeed(orderId: string | null): ReportFeed {
         wait = Math.min(15_000, 2_000 * misses);
       } finally {
         inFlight = false;
-        if (!stopped && !finished && document.visibilityState === "visible") {
+        if (!stopped && !finished) {
           timer = setTimeout(advance, wait);
         }
       }
     };
     const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
       clearTimeout(timer);
       void advance();
     };

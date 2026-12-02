@@ -264,6 +264,7 @@ export function RewritePanel({ orderId, result, initial, sourceText, credits, ba
               <Link href="/billing" className={buttonClasses("primary", "md")}>
                 Top up {credits - balance} more credit{credits - balance === 1 ? "" : "s"} to continue
               </Link>
+              <Link href="/billing?method=usdt_bep20" className={buttonClasses("secondary", "md", "ml-2")}>Top up with crypto</Link>
               <p className="mt-2 text-[12px] text-fg-subtle">Writing Refinement costs {credits} credits and your balance is {balance}.</p>
             </>
           ) : (

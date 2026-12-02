@@ -1,6 +1,8 @@
 "use client";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { PayerMatch } from "./payer-match";
+import { bep20, usdtAmount } from "@/config/bep20";
 import { Button } from "@/components/ui/button";
 import { confirmTopup, markTopupFake, markTopupReceived, rejectTopup } from "@/app/actions/admin-credits";
 
@@ -26,6 +28,7 @@ export function TopupReview({ t, added = false }: { t: PendingTopup; added?: boo
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [matched, setMatched] = useState(false);
   const [note, setNote] = useState("");
   const [rejecting, setRejecting] = useState(false);
 
@@ -43,16 +46,18 @@ export function TopupReview({ t, added = false }: { t: PendingTopup; added?: boo
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[13px]">{t.email}</p>
-          <p className="mt-0.5 text-[12.5px] text-fg-muted">{t.methodLabel} · ref <span className="font-mono">{t.reference ?? "—"}</span></p>
+          <p className="mt-0.5 text-[12.5px] text-fg-muted">{t.methodLabel} · ref <span className="break-all font-mono">{t.reference ?? "—"}</span></p>
           <p className="text-[11.5px] text-fg-subtle">{t.createdAt}</p>
         </div>
         <div className="text-right">
           <p className="text-[18px] font-semibold">US${t.usd.toLocaleString("en-US")}</p>
           <p className="text-[12px] text-fg-subtle">{t.amount.toLocaleString("en-US")} credits</p>
+          {t.method === bep20.method && <p className="text-[12px] text-fg-muted">{usdtAmount(t.usd)} on BEP20</p>}
           {t.expectHkd !== null && <p className="mt-0.5 text-[12px] font-medium text-warn">Check you received HK${t.expectHkd.toLocaleString("en-HK")}</p>}
           {added && <p className="text-[12px] text-fg-subtle">Credits already added</p>}
         </div>
       </div>
+      {t.method === bep20.method && <PayerMatch hash={t.reference} checked={matched} onChange={setMatched} />}
       {rejecting && (
         <input
           value={note}
@@ -73,7 +78,7 @@ export function TopupReview({ t, added = false }: { t: PendingTopup; added?: boo
           </>
         ) : (
           <>
-            <Button size="sm" loading={pending} onClick={() => run(() => (added ? markTopupReceived(t.id) : confirmTopup(t.id)))}>
+            <Button size="sm" loading={pending} disabled={t.method === bep20.method && !matched} onClick={() => run(() => (added ? markTopupReceived(t.id) : confirmTopup(t.id, matched)))}>
               {added ? "Received" : "Confirm & add credits"}
             </Button>
             <Button size="sm" variant="ghost" disabled={pending} onClick={() => setRejecting(true)}>{added ? "Not received" : "Reject"}</Button>

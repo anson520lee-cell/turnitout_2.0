@@ -72,11 +72,14 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   // Pay just this order (Alipay): the exact price, no top-up, when credits don't cover the order. Credits on the account
   // are used first and Alipay pays only the rest. It pops up by itself straight after Get report.
   const enoughCredits = shortfall === 0;
-  const directMethod = unpaid && order.price > 0 && !enoughCredits ? directPayMethods()[0] ?? null : null;
+  const eligible = unpaid && order.price > 0 ? directPayMethods() : [];
+  const directMethod = !enoughCredits ? eligible.find(m => m.id === "alipay") : null;
+  const cryptoMethod = eligible.find(m => m.id === "usdt_bep20");
   // The report starts as soon as the transaction number is sent, unless this account sent a fake one before
   // (then Alipay isn't offered).
   const payFirst = directMethod ? await payFirstFor(order.user_id) : "now";
-  const direct = payFirst === "blocked" ? null : directMethod;
+  const direct = (payFirst !== "blocked" && directMethod) || cryptoMethod;
+  const applied = enoughCredits ? 0 : balance;
   // Credits already taken for a payment that is being checked.
   const held = pendingClaim ? await creditsHeldFor(order.id) : 0;
   const autoOpenDirect = sp.created === "1" && !enoughCredits && !rejectedClaim;
@@ -134,7 +137,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         </p>
       )}
       {unpaid && (
-        <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
           {confirmingCard ? (
             <Card strong className="noise overflow-hidden p-5 sm:p-7">
               <WaitingAnimation
@@ -143,7 +146,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
                 stepMs={2200}
                 note="This usually takes a few seconds. The page updates by itself."
               />
-              <AutoRefresh every={5_000} maxEvery={30_000} className="relative mt-5" />
+              <AutoRefresh every={5_000} className="relative mt-5" />
               <p className="relative mt-4 text-center text-[12px] text-fg-subtle">
                 Still waiting after a few minutes?{" "}
                 <Link href={`/orders/${order.id}`} className="underline hover:text-fg">
@@ -178,7 +181,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
                 <div className="min-w-0"><dt className="text-fg-subtle">Your reference</dt><dd className="mt-0.5 truncate">{pendingClaim.payer_reference}</dd></div>
                 <div><dt className="text-fg-subtle">Submitted</dt><dd className="mt-0.5">{formatDateTime(pendingClaim.created_at)}</dd></div>
               </dl>
-              <AutoRefresh every={10_000} maxEvery={60_000} className="relative mt-5" />
+              <AutoRefresh every={10_000} className="relative mt-5" />
             </Card>
           ) : (
             <Card strong className="app-plain p-5 sm:p-7">
@@ -201,10 +204,10 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
                   </FormMessage>
                 </div>
               )}
-              {directMethod && !direct && (
+              {directMethod && payFirst === "blocked" && (
                 <div className="mt-5">
                   <FormMessage tone="info">
-                    {directMethod.label} payment isn&rsquo;t available for this account because an earlier transaction number couldn&rsquo;t be found. Please pay with credits or contact support.
+                    {directMethod.label} payment isn&rsquo;t available for this account because an earlier transaction number couldn&rsquo;t be found. {cryptoMethod ? "You can pay with USDT or credits." : "Please pay with credits or contact support."}
                   </FormMessage>
                 </div>
               )}
@@ -213,11 +216,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
                   <DirectPay
                     orderId={order.id}
                     methodId={direct.id}
-                    price={order.price - balance * 100}
-                    useCredits={balance}
+                    alternativeId={direct.id === "alipay" ? cryptoMethod?.id : undefined}
+                    price={order.price - applied * 100}
+                    useCredits={applied}
                     reference={reference}
                     report={screeningOrder}
-                    primary
+                    primary={!enoughCredits}
                     autoOpen={autoOpenDirect}
                     startsNow={payFirst === "now"}
                   />
@@ -244,9 +248,9 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
               <p className="flex gap-2 px-1 text-[12px] leading-relaxed text-fg-subtle">
                 <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                 {direct
-                  ? balance > 0
-                    ? `Your credits are used first and ${direct.label} pays the rest. Or top up on the Billing & Credits page and pay with credits.`
-                    : `Pay just this order with ${direct.label}, or with credits from the Billing & Credits page.`
+                  ? applied > 0
+                    ? "Your credits cover part of the price. Choose a payment method for the remainder."
+                    : "Pay the exact price shown, or use credits from your balance."
                   : enoughCredits
                     ? "You have enough credits for this order: press Pay to start."
                     : "Orders are paid with credits. Top up on the Billing & Credits page, then come back to pay."}
@@ -257,7 +261,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       )}
 
       {inProgress && (
-        <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
           <Card strong className="noise overflow-hidden p-5 sm:p-7">
             <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-accent/15 blur-3xl" />
             <WaitingAnimation
@@ -287,7 +291,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       )}
 
       {order.status === "cancelled" && (
-        <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
           <Card strong className="p-5 sm:p-7">
             <h2 className="text-[15px] font-semibold">Order cancelled</h2>
             <p className="mt-1 text-[13px] text-fg-muted">
@@ -295,7 +299,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
                 ? "Nothing was charged and your text has been deleted. You can start a new one whenever you like."
                 : "Writing Refinement is no longer offered, so this order was cancelled. Anything you paid for it was returned to your balance as credits, which you can use for reports."}
             </p>
-            <Link href="/reports/new" prefetch={false} className={buttonClasses("primary", "lg", "mt-5")}>
+            <Link href="/reports/new" prefetch className={buttonClasses("primary", "lg", "mt-5")}>
               Get a new report
             </Link>
           </Card>

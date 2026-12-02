@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { assertAdmin } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
-import { WritingModelError, WritingModelRunError, REASONING_EFFORTS, writingModelEnabled } from "@/lib/writing-model";
+import { WritingModelError, WritingModelRunError, REASONING_EFFORTS, modelMatchesWritingProvider, writingModelEnabled } from "@/lib/writing-model";
 import { logModelCall } from "@/lib/model-usage";
 import {
   getModelSetting,
@@ -75,6 +75,7 @@ export async function saveModelChoice(input: unknown): Promise<Result> {
   const admin = await assertAdmin();
   const parsed = modelInput.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid choice." };
+  if (!modelMatchesWritingProvider(parsed.data.model)) return { ok: false, message: "Choose a model from the active provider." };
   try {
     await saveModelSetting(parsed.data.model, parsed.data.effort, admin.id);
     await audit("model_setting_saved", { actorId: admin.id, detail: parsed.data });
