@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import { Aperture, ArrowLeftRight, ArrowUpRight, Check, ChevronRight, FileCheck2, FileText, Pause, PenLine, Play, ReceiptText, RotateCcw, ScanText } from "lucide-react";
+import { Aperture, ArrowLeftRight, ArrowUpRight, Check, ChevronRight, FileCheck2, FileText, LayoutDashboard, PenLine, ReceiptText, ScanText, Wallet } from "lucide-react";
 import { freeReport } from "@/config/app";
-import { Button } from "@/components/ui/button";
 import { connectOrderMotion, type OrderMotion } from "./order-motion";
 import styles from "./order-console.module.css";
 
@@ -98,11 +97,9 @@ function StageField({ step, group, inspect, choose }: {
 
 export function OrderConsole() {
   const id = useId();
-  const scene = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState(0);
   const [positions, setPositions] = useState(() => orders.map((order) => order.stage));
   const [inspecting, setInspecting] = useState<number | null>(null);
-  const [playing, setPlaying] = useState(false);
   const [detail, setDetail] = useState<number | null>(null);
   const current = positions[selected];
   const visibleStage = inspecting ?? current;
@@ -114,92 +111,48 @@ export function OrderConsole() {
   ];
 
   function choose(index: number) {
-    setPlaying(false);
     setPositions((previous) => previous.map((value, i) => i === selected ? index : value));
   }
   function selectOrder(index: number) {
-    setPlaying(false);
     setInspecting(null);
     setSelected(index);
   }
-  function togglePlayback() {
-    setInspecting(null);
-    if (current === last && !playing) choose(0);
-    setPlaying(!playing);
-  }
-
-  useEffect(() => {
-    const element = scene.current;
-    if (!playing || !element) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let inView = false;
-    function schedule() {
-      clearTimeout(timer);
-      if (!inView || document.hidden) return;
-      timer = setTimeout(() => {
-        const next = Math.min(current + 1, last);
-        setPositions((previous) => previous.map((value, i) => i === selected ? next : value));
-        if (next === last) setPlaying(false);
-      }, 1700);
-    }
-    const observer = new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; schedule(); });
-    observer.observe(element);
-    document.addEventListener("visibilitychange", schedule);
-    return () => { clearTimeout(timer); observer.disconnect(); document.removeEventListener("visibilitychange", schedule); };
-  }, [playing, current, selected]);
 
   return (
     <div className={styles.layout} role="group" aria-label="Example order dashboard">
-      <div className={styles.panelSlot}><article ref={scene} className={styles.instrument}>
-        <header className={styles.instrumentHead}>
-          <div><p className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent">{current === last ? "Completed order" : "Order in progress"}</p>
-            <h3 className="mt-1 text-[15px] font-medium">{orders[selected].title}</h3></div>
-          <Button type="button" variant="secondary" size="sm" className={styles.play} onClick={togglePlayback}>
-            {playing ? <Pause /> : current === last ? <RotateCcw /> : <Play />}
-            {playing ? "Pause" : current === last ? "Replay" : "Play demo"}
-          </Button>
-        </header>
-        <StageField step={current} group={id + "-stage"} inspect={setInspecting} choose={choose} />
-        <div className={styles.stageFoot}>
-          <div className={styles.stageReadout} key={visibleStage}>
-            <h4 className="text-[20px] font-semibold tracking-tight">{stages[visibleStage].label}</h4>
-            <p className="text-[11.5px] text-fg-muted">{stages[visibleStage].description}</p>
-          </div>
-          <span id={id + "-stage-hint"} className={styles.hint}><ArrowLeftRight aria-hidden="true" />Slide to explore</span>
+      <header className={styles.overview}>
+        <div className={styles.toolbar}>
+          <h3><LayoutDashboard aria-hidden="true" />Overview</h3>
+          <span className={styles.balance}><Wallet aria-hidden="true" />64 credits</span>
         </div>
-        <span role="status" className="sr-only">{orders[selected].title}, {stages[current].label}.</span>
-      </article></div>
-
-      <aside className={styles.side} aria-label="Report activity">
-        <div className={styles.panelSlot}><div className={styles.overview}>
-          <div className={styles.sideHeading}><h3 className="text-[15px] font-medium">Overview</h3><span className="text-[11.5px] text-fg-muted">64 credits</span></div>
-          <div className={styles.figures}>
-            {figures.map((metric, i) => (
-              <button type="button" key={metric.label} className={styles.tile} aria-label={metric.accessible + ", " + metric.value}
-                aria-expanded={detail === i} aria-controls={id + "-metric"} onPointerMove={positionLight}
-                onClick={() => setDetail((previous) => previous === i ? null : i)}>
-                <span className={styles.tileFace}>
-                  <span className="text-[12px] text-fg-muted">{metric.label}</span>
-                  <span className="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums">{metric.value}{i === 0 && <small className="text-[13px] font-normal tracking-normal text-fg-subtle"> / 1</small>}</span>
-                  {i === 0 && <span aria-hidden="true" className={styles.allowance} />}
-                  {i === 1 && <span aria-hidden="true" className={styles.week}>{week.map((n, day) => <i key={day} style={{ height: (3 + n * 2.4) + "px" }} />)}</span>}
-                  {i === 2 && <span aria-hidden="true" className={styles.readyLine}><Check /></span>}
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className={styles.metricDetail} id={id + "-metric"} hidden={detail === null}>
-            {detail === 0 && <p>One free report per day, up to {freeReport.maxChars.toLocaleString("en")} characters.</p>}
-            {detail === 1 && <dl className={styles.weekDetail}>{days.map((day, i) => <div key={day}><dt>{day}</dt><dd>{week[i]}</dd></div>)}</dl>}
-            {detail === 2 && <p>{ready ? orders.filter((_, i) => positions[i] === last).map((order) => order.title).join(" · ") : "No reports are ready yet."}</p>}
-          </div>
-        </div></div>
-        <div className={styles.panelSlot}><div className={styles.recent}>
+        <div className={styles.figures}>
+          {figures.map((metric, i) => (
+            <button type="button" key={metric.label} className={styles.tile} aria-label={metric.accessible + ", " + metric.value}
+              aria-expanded={detail === i} aria-controls={id + "-metric"} onPointerMove={positionLight}
+              onClick={() => setDetail((previous) => previous === i ? null : i)}>
+              <span className={styles.tileFace}>
+                <span className="text-[12px] text-fg-muted">{metric.label}</span>
+                <span className="mt-1.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums">{metric.value}{i === 0 && <small className="text-[13px] font-normal tracking-normal text-fg-subtle"> / 1</small>}</span>
+                {i === 0 && <span aria-hidden="true" className={styles.allowance} />}
+                {i === 1 && <span aria-hidden="true" className={styles.week}>{week.map((n, day) => <i key={day} style={{ height: (3 + n * 2.4) + "px" }} />)}</span>}
+                {i === 2 && <span aria-hidden="true" className={styles.readyLine}><Check /></span>}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className={styles.metricDetail} id={id + "-metric"} hidden={detail === null}>
+          {detail === 0 && <p>One free report per day, up to {freeReport.maxChars.toLocaleString("en")} characters.</p>}
+          {detail === 1 && <dl className={styles.weekDetail}>{days.map((day, i) => <div key={day}><dt>{day}</dt><dd>{week[i]}</dd></div>)}</dl>}
+          {detail === 2 && <p>{ready ? orders.filter((_, i) => positions[i] === last).map((order) => order.title).join(" · ") : "No reports are ready yet."}</p>}
+        </div>
+      </header>
+      <div className={styles.workspace}>
+        <aside className={styles.recent}>
           <div className={styles.sideHeading}><h3 id={id + "-orders"} className="text-[15px] font-medium">Recent orders</h3></div>
           <fieldset className={styles.orders} aria-labelledby={id + "-orders"}>
             {orders.map((order, i) => (
               <label key={order.title} className={styles.order} onPointerMove={positionLight}>
-                <input type="radio" aria-label={order.title} name={id + "-order"} checked={selected === i} onChange={() => selectOrder(i)} />
+                <input type="radio" aria-controls={id + "-inspector"} aria-label={order.title} name={id + "-order"} checked={selected === i} onChange={() => selectOrder(i)} />
                 <span className={styles.orderFace}>
                   <FileText className={styles.fileIcon} aria-hidden="true" />
                   <span className={styles.orderCopy}><span className="text-[13.5px]">{order.title}</span><small className="text-[11.5px] font-medium tracking-wide"><i data-ready={positions[i] === last || undefined}/>{stages[positions[i]].label}</small></span>
@@ -208,8 +161,24 @@ export function OrderConsole() {
               </label>
             ))}
           </fieldset>
-        </div></div>
-      </aside>
+        </aside>
+        <article id={id + "-inspector"} className={styles.instrument}>
+          <header className={styles.instrumentHead}>
+            <div><p className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent">{current === last ? "Completed order" : "Order in progress"}</p>
+              <h3 className="mt-1 text-[15px] font-medium">{orders[selected].title}</h3></div>
+            <span className={styles.stageCounter} aria-hidden="true">{String(visibleStage + 1).padStart(2, "0")} <span>/ {String(stages.length).padStart(2, "0")}</span></span>
+          </header>
+          <StageField step={current} group={id + "-stage"} inspect={setInspecting} choose={choose} />
+          <div className={styles.stageFoot}>
+            <div className={styles.stageReadout} key={visibleStage}>
+              <h4 className="text-[20px] font-semibold tracking-tight">{stages[visibleStage].label}</h4>
+              <p className="text-[11.5px] text-fg-muted">{stages[visibleStage].description}</p>
+            </div>
+            <span id={id + "-stage-hint"} className={styles.hint}><ArrowLeftRight aria-hidden="true" />Slide to explore</span>
+          </div>
+          <span role="status" className="sr-only">{orders[selected].title}, {stages[current].label}.</span>
+        </article>
+      </div>
     </div>
   );
 }

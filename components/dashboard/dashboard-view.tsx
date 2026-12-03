@@ -75,7 +75,7 @@ export function DashboardView({
         </div>
       </dl>
 
-      {dailyReport && <DailyReportCard status={dailyReport} paidHref={`${reportHref}#paid-report`} preview={preview} className="mt-6" />}
+      {dailyReport && <DailyReportCard status={dailyReport} paidHref={`${reportHref}#paid-report`} preview={preview} pass className="mt-6" />}
 
       <Link href={reportHref} prefetch data-press className="app-go group mt-6">
         <span className="app-go-k">Next</span>

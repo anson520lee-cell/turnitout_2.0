@@ -8,7 +8,7 @@ export default async function AppPreviewOverview({ searchParams }: PageProps<"/p
     <DashboardView
       email={demoEmail}
       displayName={demoName}
-      dailyReport={{ mode: "account", remaining: state === "used" ? 0 : 1, unlimited: false }}
+      dailyReport={state === "unavailable" ? { mode: "unavailable" } : { mode: "account", remaining: state === "used" ? 0 : 1, unlimited: state === "owner" }}
       orders={demoOrders}
       pendingClaims={demoPendingClaims}
       links={{ settings: demoPath.settings, orders: demoPath.orders, order: demoPath.order }}
