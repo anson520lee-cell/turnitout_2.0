@@ -1,6 +1,6 @@
 "use client";
 import { NavigationLink as Link } from "@/components/ui/navigation-link";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CalendarClock, CornerDownLeft, FileCheck2, Gift, Lock } from "lucide-react";
 import { createFreeReportOrder, createScreeningTextOrder } from "@/app/actions/orders";
@@ -14,12 +14,13 @@ import { reportService } from "@/config/services";
 import { freeExcerpt } from "@/lib/orders/free-excerpt";
 import { freeReportCharError } from "@/lib/orders/limits";
 import { nextHkMidnight } from "@/lib/free-report-time";
+import type { FreeReportStatus } from "@/lib/free-report";
 import { cn } from "@/lib/utils";
 import styles from "./report-desk.module.css";
 import { track } from "@/lib/analytics";
 
 /** What the card needs from the server: a guest can try it (sign-in is asked on Enter); an account knows what is left. */
-export type DailyReportStatus = { mode: "guest" } | { mode: "account"; remaining: number; unlimited: boolean };
+export type DailyReportStatus = FreeReportStatus;
 
 const n = (v: number) => v.toLocaleString("en-HK");
 
@@ -107,7 +108,9 @@ export function DailyReportCard({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [retrying, startRetry] = useTransition();
   const resetIn = useResetIn();
+  const unavailable = status.mode === "unavailable";
   const used = status.mode === "account" && !status.unlimited && status.remaining <= 0;
   const unlimited = status.mode === "account" && status.unlimited;
 
@@ -135,18 +138,19 @@ export function DailyReportCard({
   }
   const resetLabel = used && resetIn ? `Available in ${resetIn} · midnight Hong Kong time` : "Resets at midnight Hong Kong time";
   const available = unlimited ? "∞" : String(status.mode === "account" ? Math.max(0, status.remaining) : freeReport.dailyLimit).padStart(2, "0");
-  const passBody = pass && <>
+  const ticketAction = unavailable ? (retrying ? "Checking…" : "Check allowance again") : used ? "Get a full report" : "Use today’s free report";
+  const passBody = <>
     <span className={styles.ticketBody}>
-      <span className={styles.ticketOverline}><span className={styles.statusDot} />{used ? "Used today" : unlimited ? "Owner allowance" : "Daily allowance"}</span>
+      <span className={styles.ticketOverline}><span className={styles.statusDot} />{unavailable ? "Allowance unconfirmed" : used ? "Used today" : unlimited ? "Owner allowance" : "Daily allowance"}</span>
       <span className={styles.ticketTitle}>Daily free report</span>
-      <span className={styles.ticketCopy}>Full analysis and PDF · Up to {n(freeReport.maxChars)} characters</span>
+      <span className={styles.ticketCopy}>{unavailable ? "We couldn’t check your remaining free reports." : `Full analysis and PDF · Up to ${n(freeReport.maxChars)} characters`}</span>
       <span className={buttonClasses("primary", "sm", "mt-2.5 max-w-full px-3 sm:h-10")}>
-        {used ? "Get a full report" : "Use today’s free report"} <ArrowRight size={15} aria-hidden />
+        {ticketAction} <ArrowRight size={15} aria-hidden />
       </span>
     </span>
     <span className={styles.stub}>
       <span className={styles.stubFine}>Daily pass</span>
-      <strong>{available}</strong>
+      <strong>{unavailable ? "—" : available}</strong>
       <span className={styles.stubFine}>{unlimited ? "unlimited" : status.mode === "guest" ? "per day" : "remaining"}</span>
       <i className={styles.foilStripes} />
     </span>
@@ -154,9 +158,10 @@ export function DailyReportCard({
 
   return (
     <>
-      {pass ? <section className={cn(styles.allowance, className)} id="daily-free-report" aria-label="Daily free report">
+      {pass || unavailable ? <section className={cn(styles.allowance, className)} id="daily-free-report" aria-label="Daily free report">
         {used ? <Link href={paidHref} className={styles.ticket} data-press="" data-used="" aria-label="Get a full report">{passBody}</Link> :
-          <button type="button" className={styles.ticket} data-press="" onClick={openDaily} aria-label="Use today’s free report">{passBody}</button>}
+          <button type="button" className={styles.ticket} data-press="" disabled={unavailable && retrying}
+            onClick={unavailable ? () => startRetry(() => router.refresh()) : openDaily} aria-label={ticketAction}>{passBody}</button>}
         <div className={styles.reset}>
           <span><CalendarClock size={13} aria-hidden />{resetLabel}</span>
           {status.mode === "guest" && <Link href="/reports/new">Check your account allowance</Link>}
@@ -229,7 +234,7 @@ export function DailyReportCard({
       </Card>}
 
       <PasteDialog
-        open={open}
+        open={open && !unavailable}
         onClose={() => setOpen(false)}
         title="Paste your text for today's free report"
         description={`Free · ${n(freeReport.minChars)}–${n(freeReport.maxChars)} characters · the same full report as a paid one, with PDF.`}

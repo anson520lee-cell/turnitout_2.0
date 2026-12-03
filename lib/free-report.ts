@@ -13,6 +13,7 @@ import { freeReport } from "@/config/app";
 
 export type FreeReportStatus =
   | { mode: "guest" }
+  | { mode: "unavailable" }
   | { mode: "account"; remaining: number; unlimited: boolean };
 
 /** What the card shows for the current visitor. A guest can try; the sign-in is asked on submit. */
@@ -26,11 +27,10 @@ export async function getFreeReportStatus(): Promise<FreeReportStatus> {
       p_ip_hash: await ipHash(),
       p_ip_limit: freeReport.perNetworkLimit,
     });
-    if (error) throw error;
-    return { mode: "account", remaining: Math.max(0, Math.min(freeReport.dailyLimit, Number(data))), unlimited: false };
+    if (error || typeof data !== "number" || !Number.isInteger(data)) return { mode: "unavailable" };
+    return { mode: "account", remaining: Math.max(0, Math.min(freeReport.dailyLimit, data)), unlimited: false };
   } catch {
-    // Can't read the count: show the card as available; the real check happens on submit.
-    return { mode: "account", remaining: freeReport.dailyLimit, unlimited: false };
+    return { mode: "unavailable" };
   }
 }
 
