@@ -6,7 +6,7 @@ import { ArrowRight, FileCheck2, Loader2, Maximize2, Minimize2, ShieldCheck, Ski
 import { usePrefersReducedMotion } from "@/components/motion/use-reduced-motion";
 import { Button } from "@/components/ui/button";
 import { reportOverall, reportScore } from "@/lib/auto-report/stitch";
-import { INTRO_MS, ratingsBySentence, reportScanEndMs, scanPlan, scanPosition, scanScore } from "@/lib/auto-report/scan-script";
+import { INTRO_MS, REPORT_SCAN_SPEED, ratingsBySentence, reportScanEndMs, scanPlan, scanPosition, scanScore } from "@/lib/auto-report/scan-script";
 import { cn } from "@/lib/utils";
 import { RateMeter, type MeterInput } from "./rate-meter";
 import { RatePanel } from "./scan-panels";
@@ -16,7 +16,7 @@ import type { ReportFeed } from "./use-report-feed";
 
 /**
  * What a customer watches after paying for a report. Two parts, full screen:
- * 1. an opening sequence (about 24 seconds) with the network "tunnel";
+ * 1. an opening sequence with the network "tunnel";
  * 2. the live scan of their own text, paced for its length and the full review budget.
  *
  * The real report is made in the background meanwhile (see `feed`). The scan
@@ -37,7 +37,7 @@ export function ReportScan({
   reference,
   title,
   onFinish,
-  speed = 1,
+  speed = REPORT_SCAN_SPEED,
   skipIntro = false,
   canSkip = false,
   stableIds = false,
@@ -49,7 +49,7 @@ export function ReportScan({
   title: string;
   /** Called when the scan is over (or the report failed): show the report. */
   onFinish: () => void;
-  /** Design preview only: run faster. */
+  /** Override the standard playback speed in the design preview. */
   speed?: number;
   skipIntro?: boolean;
   /** One admin account (decided on the server): may skip the animation and wait for the report. */
@@ -128,8 +128,8 @@ export function ReportScan({
     if (feed.state === "done" && (!feed.result || total === 0)) end();
   }, [feed.state, feed.result, total, end]);
   useEffect(() => {
-    if (doneAt !== null && now - doneAt > FINALE_MS) end();
-  }, [doneAt, now, end]);
+    if (doneAt !== null && now - doneAt >= FINALE_MS / speed) end();
+  }, [doneAt, now, speed, end]);
   // Animation skipped: show the report as soon as it is finished.
   useEffect(() => {
     if (skipped && feed.state === "done") end();
@@ -262,7 +262,7 @@ export function ReportScan({
         <AnimatePresence mode="wait">
           {inIntro ? (
             <motion.div key="intro" className="lg:h-full" exit={{ opacity: 0, scale: 1.04, filter: "blur(8px)" }} transition={{ duration: 0.5 }}>
-              <ScanIntro plan={plan} text={text} feed={feed} reference={reference} startedAt={0} now={elapsed * speed} />
+              <ScanIntro plan={plan} text={text} feed={feed} reference={reference} elapsedMs={elapsed * speed} speed={speed} />
             </motion.div>
           ) : awaitingReport ? (
             <motion.div key="finalising" role="status" className="grid min-h-72 place-items-center p-6 text-center lg:h-full" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>

@@ -10,7 +10,7 @@ import type { AutoReportResult } from "@/lib/auto-report/stitch";
 import { cn } from "@/lib/utils";
 
 /**
- * The opening sequence (20 seconds, 1.2 times shorter than the report scan's) before the live rewrite: the same
+ * The opening sequence before the live rewrite: the same
  * network "tunnel" while the steps tick off. Every detail line is counted from the report and the flagged
  * sentences, or read from the real request (whether the suggestions are back).
  */
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 const fmt = (n: number) => n.toLocaleString("en-US");
 const plural = (n: number, one: string, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
 
-export function RefineIntro({ result, rewrite, reference, original, now }: { result: AutoReportResult; rewrite: ReportRewrite | null; reference: string; original: number; now: number }) {
+export function RefineIntro({ result, rewrite, reference, original, elapsedMs, speed }: { result: AutoReportResult; rewrite: ReportRewrite | null; reference: string; original: number; elapsedMs: number; speed: number }) {
   const facts = useMemo(() => {
     const picked = pickFlagged(result);
     let numbers = 0;
@@ -63,9 +63,9 @@ export function RefineIntro({ result, rewrite, reference, original, now }: { res
     },
     { at: 15_300, title: "Opening live rewrite", lines: ["erasing and retyping each flagged sentence over your text"] },
   ];
-  const active = steps.reduce((i, s, k) => (now >= s.at ? k : i), 0);
-  const pct = Math.min(100, (now / REFINE_INTRO_MS) * 100);
-  const secs = Math.max(0, Math.ceil((REFINE_INTRO_MS - now) / 1000));
+  const active = steps.reduce((i, s, k) => (elapsedMs >= s.at ? k : i), 0);
+  const pct = Math.min(100, (elapsedMs / REFINE_INTRO_MS) * 100);
+  const secs = Math.max(0, Math.ceil((REFINE_INTRO_MS - elapsedMs) / speed / 1000));
 
   return (
     <div className="relative flex h-full flex-col">
@@ -89,7 +89,7 @@ export function RefineIntro({ result, rewrite, reference, original, now }: { res
                 initial={{ opacity: 0, x: 40, filter: "blur(6px)" }}
                 animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
                 exit={{ opacity: 0, x: -40, filter: "blur(6px)" }}
-                transition={{ duration: 0.28 }}
+                transition={{ duration: 0.28 / speed }}
                 className="text-center text-[18px] font-semibold tracking-tight sm:text-[22px]"
               >
                 {steps[active].title}
@@ -127,7 +127,7 @@ export function RefineIntro({ result, rewrite, reference, original, now }: { res
             <div className="space-y-0.5">
               {steps.slice(0, active + 1).flatMap((s, i) =>
                 s.lines.map((l, k) => {
-                  const visible = i < active || now - s.at > 300 + k * 350;
+                  const visible = i < active || elapsedMs - s.at > 300 + k * 350;
                   if (!visible) return null;
                   return (
                     <p key={`${i}-${k}`} className={cn("scan-type truncate", i === active ? "text-[#c4b5ff]" : "text-fg-subtle")}>

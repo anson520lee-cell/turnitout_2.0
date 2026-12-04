@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import type { ReportFeed } from "./use-report-feed";
 
 /**
- * The opening sequence (about 24 seconds) before the live scan: the network
+ * The opening sequence before the live scan: the network
  * "tunnel" turns while the hand-over steps tick off one by one. Every detail
  * line is counted from the customer's text or read from the real run (how many
  * sections the reviewer has returned).
@@ -25,9 +25,7 @@ interface Step {
   lines: string[];
 }
 
-export function ScanIntro({ plan, text, feed, reference, startedAt, now }: { plan: ScanPlan; text: string; feed: ReportFeed; reference: string; startedAt: number; now: number }) {
-  const elapsed = Math.max(0, now - startedAt);
-
+export function ScanIntro({ plan, text, feed, reference, elapsedMs, speed }: { plan: ScanPlan; text: string; feed: ReportFeed; reference: string; elapsedMs: number; speed: number }) {
   const checks = useMemo(() => {
     const letters = text.match(/\p{L}/gu)?.length ?? 0;
     const latin = text.match(/[A-Za-z]/g)?.length ?? 0;
@@ -71,9 +69,9 @@ export function ScanIntro({ plan, text, feed, reference, startedAt, now }: { pla
     },
     { at: 21_600, title: "Opening live scan", lines: ["replaying the reviewer's findings over your text"] },
   ];
-  const active = steps.reduce((i, s, k) => (elapsed >= s.at ? k : i), 0);
-  const pct = Math.min(100, (elapsed / INTRO_MS) * 100);
-  const secs = Math.max(0, Math.ceil((INTRO_MS - elapsed) / 1000));
+  const active = steps.reduce((i, s, k) => (elapsedMs >= s.at ? k : i), 0);
+  const pct = Math.min(100, (elapsedMs / INTRO_MS) * 100);
+  const secs = Math.max(0, Math.ceil((INTRO_MS - elapsedMs) / speed / 1000));
 
   return (
     <div className="relative flex h-full flex-col">
@@ -96,7 +94,7 @@ export function ScanIntro({ plan, text, feed, reference, startedAt, now }: { pla
                 initial={{ opacity: 0, y: 10, filter: "blur(6px)" }}
                 animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                 exit={{ opacity: 0, y: -8, filter: "blur(6px)" }}
-                transition={{ duration: 0.35 }}
+                transition={{ duration: 0.35 / speed }}
                 className="text-center text-[18px] font-semibold tracking-tight sm:text-[22px]"
               >
                 {steps[active].title}
@@ -134,7 +132,7 @@ export function ScanIntro({ plan, text, feed, reference, startedAt, now }: { pla
             <div className="space-y-0.5">
               {steps.slice(0, active + 1).flatMap((s, i) =>
                 s.lines.map((l, k) => {
-                  const visible = i < active || elapsed - s.at > 350 + k * 420;
+                  const visible = i < active || elapsedMs - s.at > 350 + k * 420;
                   if (!visible) return null;
                   return (
                     <p key={`${i}-${k}`} className={cn("scan-type truncate", i === active ? "text-cyan" : "text-fg-subtle")}>
