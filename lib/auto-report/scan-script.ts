@@ -99,6 +99,7 @@ export function scanDurationMs(chars: number): number {
 
 /** How long the opening sequence runs before the scan starts. */
 export const INTRO_MS = 24_000;
+export const REPORT_SCAN_SPEED = 4;
 
 const REVIEW_HANDOFF_MS = 5_000;
 

@@ -6,7 +6,7 @@ import { ArrowRight, Maximize2, Minimize2, PenLine, SkipForward, Sparkles } from
 import { usePrefersReducedMotion } from "@/components/motion/use-reduced-motion";
 import { Button } from "@/components/ui/button";
 import { ratingsBySentence, scanPosition } from "@/lib/auto-report/scan-script";
-import { REFINE_INTRO_MS, clearedBy, countedIn, landLevels, liveAt, liveDrift, liveWobble, projectedAt, projectedScore, readerAt, refineEndMs, refineJobs, refinePlan, refineRate, refineReadMs, type Arrival, type RecheckStep } from "@/lib/auto-report/refine-script";
+import { REFINE_INTRO_MS, REFINE_PLAYBACK_SPEED, clearedBy, countedIn, landLevels, liveAt, liveDrift, liveWobble, projectedAt, projectedScore, readerAt, refineEndMs, refineJobs, refinePlan, refineRate, refineReadMs, type Arrival, type RecheckStep } from "@/lib/auto-report/refine-script";
 import { pickFlagged, type ReportRewrite, type RewriteCheck, type RewriteItem } from "@/lib/auto-report/rewrite";
 import type { AutoReportResult } from "@/lib/auto-report/stitch";
 import { cn } from "@/lib/utils";
@@ -17,7 +17,7 @@ import { RefineStage, clockNow, type RefineClock, type StageRecheck } from "./re
 
 /**
  * What a customer watches while Writing Refinement writes their suggestions, full screen like the report scan:
- * 1. an opening sequence (20 seconds) with the same network "tunnel";
+ * 1. an opening sequence with the same network "tunnel";
  * 2. the live rewrite over their own text, at 1.2 times the report scan's pace per character.
  *
  * The suggestions are made in the background meanwhile and come in one by one (`arrived`, streamed as the writer
@@ -73,7 +73,7 @@ export function RefineScan({
   reference,
   title,
   onFinish,
-  speed = 1,
+  speed = REFINE_PLAYBACK_SPEED,
   skipIntro = false,
   canSkip = false,
   verify,
@@ -87,7 +87,7 @@ export function RefineScan({
   title: string;
   /** Called when the rewrite is over: show the suggestions. */
   onFinish: () => void;
-  /** Design preview only: run faster. */
+  /** Override the standard playback speed in the design preview. */
   speed?: number;
   skipIntro?: boolean;
   /** One admin account (decided on the server): may skip the animation and wait for the suggestions. */
@@ -257,8 +257,8 @@ export function RefineScan({
     if (rewrite && total === 0) end();
   }, [rewrite, total, end]);
   useEffect(() => {
-    if (doneAt !== null && now - doneAt > FINALE_MS) end();
-  }, [doneAt, now, end]);
+    if (doneAt !== null && now - doneAt >= FINALE_MS / speed) end();
+  }, [doneAt, now, speed, end]);
   // Animation skipped: show the suggestions as soon as they are in.
   useEffect(() => {
     if (skipped && rewrite) end();
@@ -374,7 +374,7 @@ export function RefineScan({
         <AnimatePresence mode="wait">
           {inIntro ? (
             <motion.div key="intro" className="lg:h-full" exit={{ opacity: 0, x: -80, filter: "blur(10px)" }} transition={{ duration: 0.4 }}>
-              <RefineIntro result={result} rewrite={rewrite} reference={reference} original={rate.original} now={elapsed * speed} />
+              <RefineIntro result={result} rewrite={rewrite} reference={reference} original={rate.original} elapsedMs={elapsed * speed} speed={speed} />
             </motion.div>
           ) : (
             <motion.div key="scan" className="p-3 sm:p-4 lg:h-full" initial={{ opacity: 0, x: 80, scale: 0.98 }} animate={{ opacity: 1, x: 0, scale: 1 }} transition={{ type: "spring", stiffness: 260, damping: 28 }}>
