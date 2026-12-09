@@ -23,7 +23,7 @@ export function ReportScanPreview({ speed, skipIntro, arrival }: { speed: number
         </Link>
         <h1 className="mt-4 text-2xl font-semibold tracking-tight">Live report scan · design preview</h1>
         <p className="mt-2 text-[13.5px] text-fg-muted">
-          Playback speed {speed}×. {arrival === "early" ? "The sample report is ready after 24 seconds." : "The sample report simulates a slower review."}
+          Playback speed {speed.toLocaleString("en-US", { maximumFractionDigits: 2 })}×. {arrival === "early" ? "The sample report is ready after 24 seconds." : "The sample report simulates a slower review."}
         </p>
         <Card strong className="noise mt-6 p-5 sm:p-7">
           {over ? (
