@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Container } from "@/components/ui/section";
 import { ReportScan } from "@/components/reports/scan/report-scan";
 import { useDemoReportFeed } from "@/components/reports/scan/use-report-feed";
-import { INTRO_MS, reportScanEndMs, scanPlan } from "@/lib/auto-report/scan-script";
+import { REPORT_SCAN_SPEED } from "@/lib/auto-report/scan-script";
 import { demoResult, demoText } from "./demo";
 
 type PreviewArrival = "early" | "near-end" | "overrun";
@@ -23,7 +23,7 @@ export function ReportScanPreview({ speed, skipIntro, arrival }: { speed: number
         </Link>
         <h1 className="mt-4 text-2xl font-semibold tracking-tight">Live report scan · design preview</h1>
         <p className="mt-2 text-[13.5px] text-fg-muted">
-          Playback speed {speed.toLocaleString("en-US", { maximumFractionDigits: 2 })}×. {arrival === "early" ? "The sample report is ready after 24 seconds." : "The sample report simulates a slower review."}
+          {arrival === "early" ? "The sample report is ready after 24 seconds." : "This preview shows how the scan adjusts when the review takes longer."}
         </p>
         <Card strong className="noise mt-6 p-5 sm:p-7">
           {over ? (
@@ -44,8 +44,8 @@ export function ReportScanPreview({ speed, skipIntro, arrival }: { speed: number
 
 function Demo({ speed, skipIntro, arrival, onFinish }: { speed: number; skipIntro: boolean; arrival: PreviewArrival; onFinish: () => void }) {
   const result = useMemo(() => demoResult(), []);
-  const endMs = reportScanEndMs(scanPlan(demoText), skipIntro ? 0 : INTRO_MS);
-  const responseMs = arrival === "overrun" ? (endMs + 30_000) / speed : arrival === "near-end" ? (endMs - 14_000) / speed : 24_000;
+  const estimateMs = 32_000 * REPORT_SCAN_SPEED / speed;
+  const responseMs = arrival === "overrun" ? estimateMs * 1.5 : arrival === "near-end" ? estimateMs * 0.9 : 24_000;
   const feed = useDemoReportFeed(result, responseMs);
-  return <ReportScan text={demoText} feed={feed} title="Example: Urban transport essay" reference="Preview session" onFinish={onFinish} speed={speed} skipIntro={skipIntro} />;
+  return <ReportScan text={demoText} feed={feed} title="Example: Urban transport essay" reference="Preview session" onFinish={onFinish} estimateMs={estimateMs} speed={speed} skipIntro={skipIntro} />;
 }

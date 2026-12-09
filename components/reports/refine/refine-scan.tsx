@@ -6,6 +6,7 @@ import { ArrowRight, Maximize2, Minimize2, PenLine, SkipForward, Sparkles } from
 import { usePrefersReducedMotion } from "@/components/motion/use-reduced-motion";
 import { Button } from "@/components/ui/button";
 import { ratingsBySentence, scanPosition } from "@/lib/auto-report/scan-script";
+import { adaptivePlayback } from "@/lib/auto-report/playback";
 import { REFINE_INTRO_MS, REFINE_PLAYBACK_SPEED, clearedBy, countedIn, landLevels, liveAt, liveDrift, liveWobble, projectedAt, projectedScore, readerAt, refineEndMs, refineJobs, refinePlan, refineRate, refineReadMs, type Arrival, type RecheckStep } from "@/lib/auto-report/refine-script";
 import { pickFlagged, type ReportRewrite, type RewriteCheck, type RewriteItem } from "@/lib/auto-report/rewrite";
 import type { AutoReportResult } from "@/lib/auto-report/stitch";
@@ -13,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { RefineIntro } from "./refine-intro";
 import { RefineMeter, type RefineMeterInput } from "./refine-meter";
 import { RefineRatePanel, type RateBasis, type RefineCounts } from "./refine-rate";
-import { RefineStage, clockNow, type RefineClock, type StageRecheck } from "./refine-stage";
+import { RefineStage, type RefineClock, type StageRecheck } from "./refine-stage";
 
 /**
  * What a customer watches while Writing Refinement writes their suggestions, full screen like the report scan:
@@ -21,8 +22,8 @@ import { RefineStage, clockNow, type RefineClock, type StageRecheck } from "./re
  * 2. the live rewrite over their own text, at 1.2 times the report scan's pace per character.
  *
  * The suggestions are made in the background meanwhile and come in one by one (`arrived`, streamed as the writer
- * finishes each; `rewrite` once all are in). The reader never waits: R1 marks each flagged sentence behind it, and
- * R1 and R2 erase and retype a sentence as soon as its suggestion is in.
+ * finishes each; `rewrite` once all are in). The reader is paced by the forecast and reserves its last stretch for
+ * the finished rewrite. R1 and R2 erase and retype only suggestions that have arrived.
  *
  * On a real order (`verify`) the rewritten text is then re-checked by the detector, and rewritten again while it
  * still scores too high, as the last part of the same view, while R1 and R2 go on polishing the rewritten sentences
@@ -73,6 +74,8 @@ export function RefineScan({
   reference,
   title,
   onFinish,
+  estimateMs,
+  readyAt,
   speed = REFINE_PLAYBACK_SPEED,
   skipIntro = false,
   canSkip = false,
@@ -87,6 +90,9 @@ export function RefineScan({
   title: string;
   /** Called when the rewrite is over: show the suggestions. */
   onFinish: () => void;
+  estimateMs: number;
+  /** Browser time at which the complete first rewrite was received. */
+  readyAt: number | null;
   /** Override the standard playback speed in the design preview. */
   speed?: number;
   skipIntro?: boolean;
@@ -104,6 +110,7 @@ export function RefineScan({
   const readMs = refineReadMs(plan.chars);
 
   const mounted = useHydrated();
+  const [initialEstimateMs] = useState(estimateMs);
   const [overlay, setOverlay] = useState(true);
   const [skipped, setSkipped] = useState(false);
   // Read on the client only; the server's render (and hydration) treat the run as just started.
@@ -132,7 +139,18 @@ export function RefineScan({
   const introMs = skipIntro ? 0 : REFINE_INTRO_MS / speed;
   const elapsed = mounted ? Math.max(0, now - startedAt) : 0;
   const inIntro = elapsed < introMs;
-  const scanMs = Math.max(0, elapsed - introMs) * speed;
+  const scanStartedAt = startedAt + introMs;
+  const expectedScanMs = Math.max(1_000, initialEstimateMs - introMs);
+  const readyAfterIntro = readyAt === null ? null : Math.max(0, readyAt - scanStartedAt);
+  const scanTime = (wall: number) => {
+    const scanElapsed = Math.max(0, wall - scanStartedAt);
+    const { fraction, finishAtMs } = adaptivePlayback(scanElapsed, expectedScanMs, readyAfterIntro);
+    // Once the reader lands, keep the clock running for remaining typing and any verification.
+    const afterReader = finishAtMs === null ? 0 : Math.max(0, scanElapsed - finishAtMs);
+    return fraction * readMs + afterReader * speed;
+  };
+  const scanMs = mounted ? scanTime(now) : 0;
+  const waitingForWriter = !rewrite && elapsed >= introMs + expectedScanMs;
 
   // A flagged sentence the finished rewrite has no item for (should not happen) is shown as kept.
   const missing = rewrite ? [...queue].filter((n) => !rewrite.items.some((it) => it.n === n)).map((n): RewriteItem => ({ n, original: plan.sentences.find((x) => x.n === n)?.text ?? "", rewrite: null, kept: "no suggestion came back" })) : [];
@@ -223,9 +241,9 @@ export function RefineScan({
   const recheck: StageRecheck | undefined = verify ? { active: checking, step, stepSecs, scores: scores.slice(0, shownCount), check: best, items: best ? verify.items : undefined } : undefined;
 
   // The clock the animation runs on between renders.
-  const clockRef = useRef<RefineClock>({ at: 0, wall: 0, speed, held: true });
+  const clockRef = useRef<RefineClock>(() => 0);
   useLayoutEffect(() => {
-    clockRef.current = { at: scanMs, wall: now, speed, held: inIntro || !mounted };
+    clockRef.current = mounted ? () => scanTime(performance.now()) : () => 0;
   });
 
   // The projected rate ticks on its own clock, following the rewrite as the animation shows it.
@@ -237,7 +255,7 @@ export function RefineScan({
   useEffect(() => {
     const t = setInterval(() => {
       const l = live.current;
-      const at = clockNow(clockRef.current);
+      const at = clockRef.current();
       const input: RefineMeterInput = {
         ready: l.ready,
         target: l.real ? l.realNow : l.done ? l.final : projectedAt(rate, l.jobs, at),
@@ -290,7 +308,7 @@ export function RefineScan({
     <div className="relative">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-[#b9a8ff]">
-          <span className="refine-live-dot" aria-hidden /> {inIntro ? "Preparing your rewrite" : done ? "Rewrite complete" : checking ? "Polishing your rewrite" : "Live rewrite running"}
+          <span className="refine-live-dot" aria-hidden /> {inIntro ? "Preparing your rewrite" : done ? "Rewrite complete" : checking ? "Polishing your rewrite" : waitingForWriter ? "Still writing suggestions" : "Live rewrite running"}
         </p>
         <div className="flex flex-wrap gap-2">
           {canSkip && (
@@ -311,7 +329,11 @@ export function RefineScan({
   );
 
   const secs = Math.floor(elapsed / 1000);
-  const left = known && !inIntro && !typed ? Math.max(0, Math.ceil((endMs - scanMs) / speed / 1000)) : null;
+  const reader = adaptivePlayback(Math.max(0, elapsed - introMs), expectedScanMs, readyAfterIntro);
+  const readerLeftMs = reader.finishAtMs === null ? 0 : Math.max(0, reader.finishAtMs + introMs - elapsed);
+  const left = known && !inIntro && !typed
+    ? Math.max(0, Math.ceil((readerLeftMs + (endMs - Math.max(readMs, scanMs)) / speed) / 1000))
+    : null;
   // The best round may have rewritten a sentence the first round kept.
   const made = best && verify?.items ? verify.items.filter((i) => i.rewrite && queue.has(i.n)).length : jobs.filter((j) => j.rewrite).length;
 
@@ -336,7 +358,7 @@ export function RefineScan({
         </span>
         <div className="min-w-0">
           <p className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#b9a8ff]">
-            <span className="refine-live-dot" aria-hidden /> {inIntro ? "Preparing rewrite" : done ? "Rewrite complete" : checking ? "Polishing" : "Live rewrite"}
+            <span className="refine-live-dot" aria-hidden /> {inIntro ? "Preparing rewrite" : done ? "Rewrite complete" : checking ? "Polishing" : waitingForWriter ? "Still writing suggestions" : "Live rewrite"}
           </p>
           <p className="truncate text-[13px] text-fg-muted">{title}</p>
         </div>

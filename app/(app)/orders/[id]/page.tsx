@@ -17,6 +17,7 @@ import { DirectPay } from "@/components/orders/direct-pay";
 import { ScreeningReport } from "@/components/reports/screening-report";
 import { AutoReportView } from "@/components/reports/auto-report-view";
 import { AutoReportRunner } from "@/components/reports/auto-report-runner";
+import { estimateRefinementPlayback, estimateReportPlayback } from "@/lib/auto-report/playback-estimate";
 import { RefinementResult } from "@/components/reports/refinement-result";
 import { getAutoReport, getOrderBundle, getReportRewrite } from "@/lib/data/user";
 import { getSessionUser } from "@/lib/auth/session";
@@ -56,14 +57,23 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   // Reports are made automatically, piece by piece, while this page is open.
   const auto = screeningOrder ? await getAutoReport(order.id) : null;
   const rewrite = order.status === "completed" && auto?.result ? await getReportRewrite(order.id) : null;
-  // Writing Refinement, the add-on after a report: its price in credits (free for an admin) and what the account holds.
-  const viewer = rewrite && !rewrite.saved ? await getSessionUser() : null;
-  const rewriteOffer = rewrite && auto?.result ? { credits: viewer?.profile.role === "admin" ? 0 : rewriteCredits(order, auto.result), balance: rewrite.saved ? 0 : await getCreditBalance() } : null;
-  // One admin account gets a "Skip animation" button on the report scan and the live rewrite; decided here, on the server.
-  const canSkip = canSkipAnimations(await getSessionUser());
   // A paid report with pasted text and no automatic report yet (an order from before reports became automatic) starts one now.
   const waitingStatus = ["paid", "queued", "screening"].includes(order.status);
   const autoRunning = waitingStatus && (auto ? auto.status === "running" : screeningOrder && Boolean(order.source_text));
+  const canStartRewrite = rewrite && !rewrite.saved;
+  const [viewer, reportEstimateMs, refinementEstimateMs, rewriteBalance] = await Promise.all([
+    getSessionUser(),
+    autoRunning ? estimateReportPlayback(order.source_text ?? "") : 0,
+    canStartRewrite && auto?.result ? estimateRefinementPlayback(auto.result) : 0,
+    canStartRewrite ? getCreditBalance() : 0,
+  ]);
+  const canSkip = canSkipAnimations(viewer);
+  // Writing Refinement is free for an admin. Existing suggestions can be opened without a new estimate.
+  const rewriteOffer = rewrite && auto?.result ? {
+    credits: canStartRewrite && viewer?.profile.role === "admin" ? 0 : rewriteCredits(order, auto.result),
+    balance: rewriteBalance,
+    estimateMs: refinementEstimateMs,
+  } : null;
   const inProgress = ACTIVE_STATUSES.includes(order.status) && !autoRunning;
   const reference = paymentReference(order.id);
   const balance = unpaid ? await getCreditBalance() : 0;
@@ -115,7 +125,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       {autoRunning && (
         <Card strong className="noise relative mb-5 overflow-hidden p-5 sm:p-7">
           <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-accent/15 blur-3xl" />
-          <AutoReportRunner orderId={order.id} text={order.source_text ?? ""} title={order.title} reference={`Order #${shortId(order.id)}`} canSkip={canSkip} />
+          <AutoReportRunner orderId={order.id} text={order.source_text ?? ""} title={order.title} reference={`Order #${shortId(order.id)}`} estimateMs={reportEstimateMs} canSkip={canSkip} />
         </Card>
       )}
       {auto?.status === "failed" && (

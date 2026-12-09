@@ -12,11 +12,13 @@ export interface ReportFeed {
   trouble: boolean;
   /** The finished report, once there is one. */
   result: AutoReportResult | null;
+  /** Browser time at which the result was received. */
+  readyAt: number | null;
 }
 
 type Progress = { state: ReportFeed["state"]; reviewed: number; total: number; paused?: "daily_limit"; result?: AutoReportResult | null };
 
-const START: ReportFeed = { state: "running", reviewed: 0, total: 0, paused: false, trouble: false, result: null };
+const START: ReportFeed = { state: "running", reviewed: 0, total: 0, paused: false, trouble: false, result: null, readyAt: null };
 
 /**
  * Keeps an automatic report moving while the page is open: asks the server to
@@ -45,7 +47,8 @@ export function useLiveReportFeed(orderId: string | null): ReportFeed {
         if (stopped) return;
         misses = 0;
         finished = p.state !== "running";
-        setFeed({ state: p.state, reviewed: p.reviewed, total: p.total, paused: Boolean(p.paused), trouble: false, result: p.result ?? null });
+        const result = p.result ?? null;
+        setFeed({ state: p.state, reviewed: p.reviewed, total: p.total, paused: Boolean(p.paused), trouble: false, result, readyAt: result ? performance.now() : null });
         if (p.paused) wait = 30_000;
       } catch {
         if (stopped) return;
@@ -87,7 +90,7 @@ export function useDemoReportFeed(result: AutoReportResult | null, readyAfterMs:
     const timers = Array.from({ length: total }, (_, i) =>
       setTimeout(() => {
         const last = i === total - 1;
-        setFeed({ state: last ? "done" : "running", reviewed: i + 1, total, paused: false, trouble: false, result: last ? result : null });
+        setFeed({ state: last ? "done" : "running", reviewed: i + 1, total, paused: false, trouble: false, result: last ? result : null, readyAt: last ? performance.now() : null });
       }, (readyAfterMs * (i + 1)) / total),
     );
     return () => timers.forEach(clearTimeout);

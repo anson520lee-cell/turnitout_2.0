@@ -11,6 +11,7 @@ import {
   CITATION_RULE,
   REWRITE_BATCH,
   REWRITE_PROMPT,
+  REWRITE_STREAM_BATCH,
   buildItems,
   currentResult,
   knownNames,
@@ -37,11 +38,6 @@ import {
 const LEASE_MS = 150_000;
 /** Two attempts (thinking, then not) must fit inside the route's 120 s. */
 const CALL_TIMEOUT_MS = 50_000;
-/**
- * When the suggestions are streamed to the live rewrite, smaller batches (all asked at once) so the first ones come
- * back sooner and the rest follow one by one.
- */
-const STREAM_BATCH = 6;
 /** The retry of refused suggestions only starts while there is still time for it inside the route's 120 s. */
 const RETRY_BEFORE_MS = 60_000;
 
@@ -121,7 +117,7 @@ export async function generateRewrite(result: AutoReportResult, flagged: ReportS
   const started = Date.now();
   const { model } = await getModelSetting();
   const known = knownNames(result);
-  const size = onItem ? STREAM_BATCH : REWRITE_BATCH;
+  const size = onItem ? REWRITE_STREAM_BATCH : REWRITE_BATCH;
   const batches: ReportSentence[][] = [];
   for (let i = 0; i < flagged.length; i += size) batches.push(flagged.slice(i, i + size));
   const first = await Promise.all(

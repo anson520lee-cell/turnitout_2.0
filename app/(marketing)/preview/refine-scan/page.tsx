@@ -4,7 +4,7 @@ import { recheckScores } from "./recheck";
 
 /**
  * Design preview of the live rewrite (Writing Refinement), with a made-up essay, made-up ratings and made-up
- * suggestions. Not part of the product and not linked from navigation. ?speed=1 restores the original pace, ?skip=1 skips the
+ * suggestions. Not part of the product and not linked from navigation. ?speed=1 slows the preview, ?skip=1 skips the
  * opening sequence, ?late=1 makes the first suggestions arrive late (to see the rewrite catch up with the reader),
  * ?recheck=98,97,60 runs a made-up re-check of the rewritten text instead of the projection, one round per score
  * (?recheck=97 for a single round), and ends on the lowest.

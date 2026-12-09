@@ -5,7 +5,7 @@ import { recheckScores } from "../refine-scan/recheck";
 /**
  * Design preview of the live rewrite (Writing Refinement) on a made-up essay rated AI in every sentence, so the
  * rate starts at 100%. Not part of the product and not linked from navigation. Same options as /preview/refine-scan:
- * ?speed=1 restores the original pace, ?skip=1 skips the opening sequence, ?late=1 makes the first suggestions arrive late,
+ * ?speed=1 slows the preview, ?skip=1 skips the opening sequence, ?late=1 makes the first suggestions arrive late,
  * ?recheck=98,97,60 runs a made-up re-check, one round per score, and ends on the lowest.
  */
 export default async function Refine100PreviewPage({ searchParams }: PageProps<"/preview/refine-100">) {

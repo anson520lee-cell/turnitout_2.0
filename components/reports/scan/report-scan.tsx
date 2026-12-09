@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, FileCheck2, Loader2, Maximize2, Minimize2, ShieldCheck, SkipForward } from "lucide-react";
+import { ArrowRight, FileCheck2, Maximize2, Minimize2, ShieldCheck, SkipForward } from "lucide-react";
 import { usePrefersReducedMotion } from "@/components/motion/use-reduced-motion";
 import { Button } from "@/components/ui/button";
 import { reportOverall, reportScore } from "@/lib/auto-report/stitch";
-import { INTRO_MS, REPORT_SCAN_SPEED, ratingsBySentence, reportScanEndMs, scanPlan, scanPosition, scanScore } from "@/lib/auto-report/scan-script";
+import { INTRO_MS, REPORT_SCAN_SPEED, ratingsBySentence, scanPlan, scanPosition, scanScore } from "@/lib/auto-report/scan-script";
+import { adaptivePlayback } from "@/lib/auto-report/playback";
 import { cn } from "@/lib/utils";
 import { RateMeter, type MeterInput } from "./rate-meter";
 import { RatePanel } from "./scan-panels";
@@ -17,12 +18,12 @@ import type { ReportFeed } from "./use-report-feed";
 /**
  * What a customer watches after paying for a report. Two parts, full screen:
  * 1. an opening sequence with the network "tunnel";
- * 2. the live scan of their own text, paced for its length and the full review budget.
+ * 2. the live scan of their own text, paced to the expected review duration.
  *
  * The real report is made in the background meanwhile (see `feed`). The scan
  * only shows ratings from it: sentences are marked and the AI score is shown
- * only once the reviewer's answer is in. The reading pace is fixed from the
- * start. A delay beyond the review budget has a separate active status.
+ * only once the reviewer's answer is in. The last part of the scan is reserved
+ * for when that answer arrives.
  */
 
 const FINALE_MS = 7_000;
@@ -37,6 +38,7 @@ export function ReportScan({
   reference,
   title,
   onFinish,
+  estimateMs,
   speed = REPORT_SCAN_SPEED,
   skipIntro = false,
   canSkip = false,
@@ -49,6 +51,7 @@ export function ReportScan({
   title: string;
   /** Called when the scan is over (or the report failed): show the report. */
   onFinish: () => void;
+  estimateMs: number;
   /** Override the standard playback speed in the design preview. */
   speed?: number;
   skipIntro?: boolean;
@@ -63,16 +66,14 @@ export function ReportScan({
   const total = plan.sentences.length;
   const ratings = useMemo(() => (result ? ratingsBySentence(result) : null), [result]);
   const intro = skipIntro ? 0 : INTRO_MS;
-  const [scheduledEnd] = useState(() => reportScanEndMs(plan, intro));
-  const duration = scheduledEnd - intro;
 
   const mounted = useHydrated();
+  const [initialEstimateMs] = useState(estimateMs);
   const [overlay, setOverlay] = useState(true);
   const [skipped, setSkipped] = useState(false);
   // Read on the client only; the server's render (and hydration) treat the scan as just started.
   const [startedAt] = useState(() => (typeof window === "undefined" ? 0 : performance.now()));
   const [now, setNow] = useState(startedAt);
-  const [resultAt, setResultAt] = useState<number | null>(null);
   const [doneAt, setDoneAt] = useState<number | null>(null);
   const finished = useRef(false);
   const finish = useRef(onFinish);
@@ -94,17 +95,20 @@ export function ReportScan({
   const introMs = intro / speed;
   const elapsed = mounted ? Math.max(0, now - startedAt) : 0;
   const inIntro = elapsed < introMs;
-  const scanMs = Math.max(0, elapsed - introMs) * speed;
-  const fraction = Math.min(1, scanMs / duration);
+  const scanElapsed = Math.max(0, elapsed - introMs);
+  const scanMs = scanElapsed * speed;
+  const expectedScanMs = Math.max(1_000, initialEstimateMs - introMs);
+  const readyAfterIntro = feed.readyAt === null ? null : Math.max(0, feed.readyAt - startedAt - introMs);
+  const { fraction, finishAtMs } = adaptivePlayback(scanElapsed, expectedScanMs, readyAfterIntro);
   const pos = scanPosition(plan, fraction);
   const frontier = pos.index;
-  const awaitingReport = fraction >= 1 && !result;
+  const awaitingReport = !result && (scanElapsed >= expectedScanMs || feed.paused || feed.trouble);
 
   // Ratings are shown as the scan passes each sentence; ones it passed before the reviewer answered are filled in quickly.
-  if (result && resultAt === null) setResultAt(scanMs);
   const cascade = Math.max(25, total / 4); // sentences per second while catching up
   const at = frontier >= total ? total : pos.index + pos.within;
-  const revealedAt = !result ? 0 : fraction >= 1 ? total : Math.min(at, (Math.max(0, scanMs - (resultAt ?? scanMs)) / 1000) * cascade);
+  const resultAge = Math.max(0, scanElapsed - (readyAfterIntro ?? scanElapsed));
+  const revealedAt = !result ? 0 : fraction >= 1 ? total : Math.min(at, (resultAge / 1000) * cascade);
   const revealed = Math.floor(revealedAt);
 
   const done = Boolean(result) && fraction >= 1;
@@ -161,7 +165,7 @@ export function ReportScan({
     return c;
   }, [ratings, scanned, plan]);
 
-  const waitingMessage = feed.trouble ? "Reconnecting to the reviewer" : feed.paused ? "Waiting for an available reviewer" : "Finalising your report";
+  const waitingMessage = feed.trouble ? "Reconnecting to the reviewer" : feed.paused ? "Waiting for an available reviewer" : "Review still in progress";
   const inline = skipped ? (
     <div className="relative">
       <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-accent">
@@ -201,7 +205,8 @@ export function ReportScan({
   );
 
   const secs = Math.floor(elapsed / 1000);
-  const left = !inIntro && fraction < 1 ? Math.ceil((duration - scanMs) / speed / 1000) : null;
+  const leftMs = (finishAtMs ?? expectedScanMs) - scanElapsed;
+  const left = !inIntro && !awaitingReport && leftMs > 0 ? Math.ceil(leftMs / 1000) : null;
 
   const view = (
     <motion.div
@@ -222,7 +227,7 @@ export function ReportScan({
         <span className="grid size-8 place-items-center rounded-lg border border-[var(--line-strong)] bg-white/[0.04] font-mono text-[12px] font-semibold text-fg">0%</span>
         <div className="min-w-0">
           <p className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.2em] text-accent">
-            <span className="scan-live-dot" aria-hidden /> {inIntro ? "Preparing scan" : done ? "Scan complete" : awaitingReport ? "Review in progress" : "Live scan"}
+            <span className="scan-live-dot" aria-hidden /> {inIntro ? "Preparing scan" : done ? "Scan complete" : awaitingReport ? waitingMessage : "Live scan"}
           </p>
           <p className="truncate text-[13px] text-fg-muted">{title}</p>
         </div>
@@ -263,14 +268,6 @@ export function ReportScan({
           {inIntro ? (
             <motion.div key="intro" className="lg:h-full" exit={{ opacity: 0, scale: 1.04, filter: "blur(8px)" }} transition={{ duration: 0.5 }}>
               <ScanIntro plan={plan} text={text} feed={feed} reference={reference} elapsedMs={elapsed * speed} speed={speed} />
-            </motion.div>
-          ) : awaitingReport ? (
-            <motion.div key="finalising" role="status" className="grid min-h-72 place-items-center p-6 text-center lg:h-full" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              <div className="glass-strong w-full max-w-sm rounded-3xl p-7">
-                <Loader2 aria-hidden className="mx-auto size-8 text-accent motion-safe:animate-spin" />
-                <p className="mt-4 font-semibold text-fg">{waitingMessage}</p>
-                <p className="mt-2 text-sm text-fg-muted">Your report will open when the final score is ready.</p>
-              </div>
             </motion.div>
           ) : (
             <motion.div key="scan" className="p-3 sm:p-4 lg:h-full" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5 }}>

@@ -39,14 +39,8 @@ export interface StageRecheck {
   items?: RewriteItem[];
 }
 
-/** The scan clock as of the last render; the animation carries it on between renders. */
-export interface RefineClock {
-  at: number;
-  wall: number;
-  speed: number;
-  held: boolean;
-}
-export const clockNow = (c: RefineClock) => (c.held ? c.at : c.at + Math.max(0, performance.now() - c.wall) * c.speed);
+/** The same adaptive clock used by the reader, the diff cards and the rate meter. */
+export type RefineClock = () => number;
 
 const KEEP = 70;
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
@@ -424,7 +418,7 @@ function DiffCard({ job, clockRef, polish }: { job: RefineJob; clockRef: React.R
     let last = "";
     const frame = () => {
       raf = requestAnimationFrame(frame);
-      const t = clockNow(clockRef.current);
+      const t = clockRef.current();
       // On the polish pass: the sentence as it stands, its last words taken back and typed again.
       const ph = polish ? polishPhase(job.rewrite ?? "", job.original, job.n * 31 + polish.k, t - polish.from - polish.k * POLISH_SLOT_MS) : jobPhase(job, t);
       const left = ph.phase === "erasing" ? ph.left : ph.phase === "typing" || (ph.phase === "done" && job.rewrite) ? 0 : job.original.length;
@@ -762,7 +756,7 @@ const RefineDocument = memo(function RefineDocument({
     const frame = () => {
       raf = requestAnimationFrame(frame);
       const { jobs: list, frontier: f, done: finished, polishFrom: pf } = live.current;
-      const t = clockNow(clockRef.current);
+      const t = clockRef.current();
       // The polish pass while a real order is re-checked: one rewritten sentence at a time, taken up again.
       let pol: { i: number; ph: JobPhase } | null = null;
       if (pf !== null && !reduce) {

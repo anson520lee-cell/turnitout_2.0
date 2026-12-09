@@ -12,7 +12,6 @@
 import { chunkSentences } from "@/lib/chunking";
 import { splitReviewSentences, splitSentences } from "@/lib/recheck";
 import { PIECE_SIZE, SCORE_BANDS, reportScore, type AutoReportResult, type Level, type ReportSentence } from "./stitch";
-import { REVIEW_CONCURRENCY, REVIEW_TIMEOUT_MS, SOL_REVIEW_TIMEOUT_MS } from "./review-limits";
 
 export interface ScanSentence {
   /** 1-based place in the whole text, as in the report. */
@@ -99,16 +98,7 @@ export function scanDurationMs(chars: number): number {
 
 /** How long the opening sequence runs before the scan starts. */
 export const INTRO_MS = 24_000;
-export const REPORT_SCAN_SPEED = 4 / 1.5;
-
-const REVIEW_HANDOFF_MS = 5_000;
-
-/** Schedule the ending before the review starts, allowing every Luna batch and a whole-draft Sol review. */
-export function reportScanEndMs(plan: Pick<ScanPlan, "chars" | "pieces">, introMs = INTRO_MS): number {
-  const batches = Math.ceil(plan.pieces / REVIEW_CONCURRENCY);
-  const reviewMs = batches * (REVIEW_TIMEOUT_MS + REVIEW_HANDOFF_MS) + SOL_REVIEW_TIMEOUT_MS + REVIEW_HANDOFF_MS;
-  return Math.max(introMs + scanDurationMs(plan.chars), reviewMs);
-}
+export const REPORT_SCAN_SPEED = (4 / 1.5) * 1.3;
 
 /** Where the scan is after `fraction` (0 to 1) of its run: the sentence being read, and how far into it. */
 export function scanPosition(plan: ScanPlan, fraction: number): { index: number; within: number } {

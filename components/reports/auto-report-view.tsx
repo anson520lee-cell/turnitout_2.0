@@ -133,7 +133,7 @@ function useSentenceLanding() {
 }
 
 /** The finished automatic report: overall level, a map of every paragraph, then each paragraph with its marked sentences. */
-export function AutoReportView({ title, finishedAt, result, rewrite, rewriteDemo }: { title: string; finishedAt: string; result: AutoReportResult; rewriteDemo?: boolean; rewrite?: { orderId: string; saved: ReportRewrite | null; sourceText: string | null; credits: number; balance: number; canSkip?: boolean } }) {
+export function AutoReportView({ title, finishedAt, result, rewrite, rewriteDemo }: { title: string; finishedAt: string; result: AutoReportResult; rewriteDemo?: boolean; rewrite?: { orderId: string; saved: ReportRewrite | null; sourceText: string | null; credits: number; balance: number; estimateMs: number; canSkip?: boolean } }) {
   useSentenceLanding();
   const { summary, paragraphs, grammar, pieces } = result;
   const flagged = summary.high + summary.medium;
@@ -297,7 +297,7 @@ export function AutoReportView({ title, finishedAt, result, rewrite, rewriteDemo
       )}
 
       {rewriteDemo && !rewrite && <RewriteDemo />}
-      {rewrite && <RewritePanel orderId={rewrite.orderId} result={result} initial={rewrite.saved} sourceText={rewrite.sourceText} credits={rewrite.credits} balance={rewrite.balance} title={title} canSkip={rewrite.canSkip} />}
+      {rewrite && <RewritePanel orderId={rewrite.orderId} result={result} initial={rewrite.saved} sourceText={rewrite.sourceText} credits={rewrite.credits} balance={rewrite.balance} estimateMs={rewrite.estimateMs} title={title} canSkip={rewrite.canSkip} />}
 
       <div className="space-y-3">
         <h3 className="section-eyebrow px-1 print:text-[#3a4258]">
