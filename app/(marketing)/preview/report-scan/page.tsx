@@ -4,8 +4,8 @@ import { ReportScanPreview } from "./preview";
 /**
  * Design preview of the live report scan, with a made-up essay and made-up
  * ratings. Not part of the product and not linked from navigation.
- * ?speed=1 restores the original pace, ?skip=1 skips the opening sequence, ?late=1 returns
- * near the scheduled end, and ?late=overrun demonstrates a longer delay.
+ * ?speed=1 slows the preview, ?skip=1 skips the opening sequence, ?late=1 returns
+ * near the estimate, and ?late=overrun demonstrates a longer delay.
  */
 export default async function ReportScanPreviewPage({ searchParams }: PageProps<"/preview/report-scan">) {
   const sp = await searchParams;

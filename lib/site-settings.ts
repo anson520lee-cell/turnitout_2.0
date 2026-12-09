@@ -39,18 +39,20 @@ const CACHE_MS = 30_000;
 const cache = new Map<SettingKey, { at: number; value: string | null }>();
 
 /** The saved value, or null. Never throws: on any problem the caller's default is used. */
-async function read(key: SettingKey): Promise<string | null> {
+async function read(key: SettingKey, signal?: AbortSignal): Promise<string | null> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   let value: string | null = null;
   if (isSupabaseConfigured) {
     try {
-      const { data } = await createAdminClient().from("site_settings").select("value").eq("key", key).maybeSingle<{ value: string }>();
+      const query = createAdminClient().from("site_settings").select("value").eq("key", key);
+      const { data } = await (signal ? query.abortSignal(signal) : query).maybeSingle<{ value: string }>();
       value = data?.value?.trim() || null;
     } catch {
       value = hit?.value ?? null;
     }
   }
+  if (signal?.aborted) return hit?.value ?? null;
   cache.set(key, { at: Date.now(), value });
   return value;
 }
@@ -85,8 +87,8 @@ export interface PromptVersion {
 }
 
 /** The system prompt for the free-scan report. */
-export async function getScanReportPrompt(): Promise<string> {
-  return (await read(SETTING_KEYS.reportPrompt)) ?? DEFAULT_REPORT_PROMPT;
+export async function getScanReportPrompt(signal?: AbortSignal): Promise<string> {
+  return (await read(SETTING_KEYS.reportPrompt, signal)) ?? DEFAULT_REPORT_PROMPT;
 }
 
 /** For the admin page: current prompt and whether it's the owner's own. */
@@ -148,8 +150,8 @@ export interface ModelSetting {
   customEffort: boolean;
 }
 
-export async function getModelSetting(): Promise<ModelSetting> {
-  const [model, effort] = await Promise.all([read(SETTING_KEYS.model), read(SETTING_KEYS.effort)]);
+export async function getModelSetting(signal?: AbortSignal): Promise<ModelSetting> {
+  const [model, effort] = await Promise.all([read(SETTING_KEYS.model, signal), read(SETTING_KEYS.effort, signal)]);
   const validModel = model && modelMatchesWritingProvider(model) ? model : null;
   const validEffort = (!model || validModel) && (REASONING_EFFORTS as readonly string[]).includes(effort ?? "") ? (effort as ReasoningEffort) : null;
   return {

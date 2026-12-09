@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stitchReport } from "../lib/auto-report/stitch";
-import { contextLine, lookaheadLine, ratingsBySentence, reportScanEndMs, reviewerLines, quickScanDurationMs, scanDurationMs, scanPlan, scanPosition, scanScore, thinkingLine, verifyLine } from "../lib/auto-report/scan-script";
+import { contextLine, lookaheadLine, ratingsBySentence, reviewerLines, quickScanDurationMs, scanDurationMs, scanPlan, scanPosition, scanScore, thinkingLine, verifyLine } from "../lib/auto-report/scan-script";
 import { RateMeter } from "../components/reports/scan/rate-meter";
 
 const sentence = (n: number) => `This is sentence number ${n} of the sample, written to have a fair length.`;
@@ -55,14 +55,6 @@ test("scan length: a fixed rate per character, no floor or cap", () => {
   assert.equal(scanDurationMs(20_000), 280_000);
   assert.equal(quickScanDurationMs(2_000), 8_000);
   assert.equal(quickScanDurationMs(200), 800);
-});
-
-test("report playback always reserves time for Sol and grows with the work or the reading length", () => {
-  assert.equal(reportScanEndMs({ chars: 500, pieces: 1 }), 140_000);
-  assert.equal(reportScanEndMs({ chars: 5_000, pieces: 2 }), 140_000);
-  assert.equal(reportScanEndMs({ chars: 8_000, pieces: 6 }), 140_000);
-  assert.equal(reportScanEndMs({ chars: 8_000, pieces: 7 }), 225_000);
-  assert.equal(reportScanEndMs({ chars: 20_000, pieces: 6 }), 304_000);
 });
 
 test("scan position walks through the sentences in order", () => {

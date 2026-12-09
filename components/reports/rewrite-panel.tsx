@@ -49,10 +49,10 @@ function subscribe(onChange: () => void) {
  * lib/auto-report/sweep.ts, follows the same nextStep), so a closed or backgrounded tab no longer stops it after
  * round 2. A page opened on a run that is still going picks it up, and a step the server is already on is waited for.
  */
-export function RewritePanel({ orderId, result, initial, sourceText, credits, balance, title, canSkip = false }: { orderId: string; result: AutoReportResult; initial: ReportRewrite | null; sourceText: string | null; credits: number; balance: number; title?: string; canSkip?: boolean }) {
+export function RewritePanel({ orderId, result, initial, sourceText, credits, balance, estimateMs, title, canSkip = false }: { orderId: string; result: AutoReportResult; initial: ReportRewrite | null; sourceText: string | null; credits: number; balance: number; estimateMs: number; title?: string; canSkip?: boolean }) {
   const [rewrite, setRewrite] = useState<ReportRewrite | null>(initial);
   // The live rewrite on screen: running until the suggestions are in and have been typed out.
-  const [live, setLive] = useState<{ run: number; rewrite: ReportRewrite | null; arrived: RewriteItem[] } | null>(null);
+  const [live, setLive] = useState<{ run: number; rewrite: ReportRewrite | null; arrived: RewriteItem[]; readyAt: number | null } | null>(null);
   const runs = useRef(0);
   const [error, setError] = useState<string | null>(null);
   // The re-check of the rewritten text: saved with the rewrite once made.
@@ -169,7 +169,7 @@ export function RewritePanel({ orderId, result, initial, sourceText, credits, ba
 
   async function start() {
     const run = ++runs.current;
-    setLive({ run, rewrite: null, arrived: [] });
+    setLive({ run, rewrite: null, arrived: [], readyAt: null });
     setError(null);
     track("rewrite_requested");
     const fail = (message: string) => {
@@ -202,7 +202,8 @@ export function RewritePanel({ orderId, result, initial, sourceText, credits, ba
       }
       const made = last?.rewrite;
       if (made) {
-        setLive((l) => (l && l.run === run ? { ...l, rewrite: made } : l));
+        const readyAt = performance.now();
+        setLive((l) => (l && l.run === run ? { ...l, rewrite: made, readyAt } : l));
         setLatest(made);
         // The real score of the rewritten text (and further rounds), while the rewrite is still being typed out.
         if (!nextStep(made)) setCheck(made.check ?? null);
@@ -279,7 +280,7 @@ export function RewritePanel({ orderId, result, initial, sourceText, credits, ba
 
       {live && (
         <div className="mt-5 rounded-xl border border-[#9b7bff]/25 bg-ink-950/50 p-4">
-          <RefineScan key={live.run} result={result} rewrite={live.rewrite} arrived={live.arrived} reference={`Order #${shortId(orderId)}`} title={title ?? "Writing Refinement"} onFinish={reveal} canSkip={canSkip} verify={verify} />
+          <RefineScan key={live.run} result={result} rewrite={live.rewrite} arrived={live.arrived} reference={`Order #${shortId(orderId)}`} title={title ?? "Writing Refinement"} onFinish={reveal} estimateMs={estimateMs} readyAt={live.readyAt} canSkip={canSkip} verify={verify} />
         </div>
       )}
 

@@ -25,7 +25,7 @@ import { pickFlagged, type RewriteCheck, type RewriteItem } from "./rewrite";
 
 /** How much faster the rewrite runs than the report scan, per character (Neo, 2026-10-27). */
 export const REFINE_SPEEDUP = 1.2;
-export const REFINE_PLAYBACK_SPEED = 4 / 1.5;
+export const REFINE_PLAYBACK_SPEED = 4 / (1.5 * 1.2);
 /** Milliseconds of reading per character: the report scan's rate, 1.2 times faster. */
 export const REFINE_MS_PER_CHAR = SCAN_MS_PER_CHAR / REFINE_SPEEDUP;
 /** The opening sequence, 1.2 times shorter than the report scan's. */

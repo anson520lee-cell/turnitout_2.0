@@ -204,6 +204,8 @@ export const MIN_SPLIT_WORDS = 12;
 export const MAX_GROWTH = 1.5;
 /** Sentences sent to the model in one call. */
 export const REWRITE_BATCH = 20;
+/** Small parallel batches give the live editor its first suggestions sooner. */
+export const REWRITE_STREAM_BATCH = 6;
 
 /** The flagged sentences to rewrite: every High one, then the Medium ones that count toward the score, then the other Medium ones. */
 export function pickFlagged(result: AutoReportResult, max = MAX_REWRITE_SENTENCES): ReportSentence[] {

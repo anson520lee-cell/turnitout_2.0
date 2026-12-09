@@ -65,7 +65,7 @@ function Demo({ essay, speed, skipIntro, late, recheck, onFinish }: { essay: Ref
   // Like the real writer: batches of six asked at once, each answering sentence by sentence once it starts writing
   // (first answers after about 5 s; ?late=1 after about 25 s), then the whole rewrite with the kept ones.
   const [arrived, setArrived] = useState<RewriteItem[]>([]);
-  const [rewrite, setRewrite] = useState<ReportRewrite | null>(null);
+  const [completed, setCompleted] = useState<{ rewrite: ReportRewrite; at: number } | null>(null);
   // With ?recheck, a real order's run: the re-check is to come from the start.
   const [verify, setVerify] = useState<RefineVerify | undefined>(recheck ? { state: "pending", step: null, scores: [], check: null } : undefined);
   useEffect(() => {
@@ -81,7 +81,7 @@ function Demo({ essay, speed, skipIntro, late, recheck, onFinish }: { essay: Ref
     });
     timers.push(
       setTimeout(() => {
-        setRewrite(full);
+        setCompleted({ rewrite: full, at: performance.now() });
         if (!recheck) return;
         // A made-up re-check, round by round as on a real order: about 40 s per re-check (it starts while the
         // suggestions are still being typed) and 15 s per later round, then the given scores; the lowest is kept.
@@ -106,7 +106,7 @@ function Demo({ essay, speed, skipIntro, late, recheck, onFinish }: { essay: Ref
     );
     return () => timers.forEach(clearTimeout);
   }, [copy, result, late, speed, recheck]);
-  return <RefineScan result={result} rewrite={rewrite} arrived={arrived} title={copy.title} reference="Preview session" onFinish={onFinish} speed={speed} skipIntro={skipIntro} verify={verify} />;
+  return <RefineScan result={result} rewrite={completed?.rewrite ?? null} arrived={arrived} title={copy.title} reference="Preview session" onFinish={onFinish} estimateMs={35_000 / speed} readyAt={completed?.at ?? null} speed={speed} skipIntro={skipIntro} verify={verify} />;
 }
 
 /** A made-up re-check at `score` percent: about that share of the rewritten sentences still count. */
