@@ -34,9 +34,23 @@ const on = (label = "Configured") => <Badge tone="success">{label}</Badge>;
 const off = (label = "Not configured") => <Badge tone="warn">{label}</Badge>;
 const env = (name: string) => <code className="font-mono text-[12px] text-fg">{name}</code>;
 
-async function retentionHealth() {
-  const { data: lastRun } = await createAdminClient().from("audit_events").select("created_at,event").in("event", ["retention_run", "retention_retry"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  return { lastRun, healthy: lastRun?.event === "retention_run" && Date.now() - Date.parse(lastRun.created_at) < 36 * 3_600_000 };
+type RetentionHealth = {
+  lastSuccess: string | null;
+  lastAttempt: { at: string; event: string } | null;
+  lastTrigger: { at: string; cron: string } | null;
+  unpaid: number;
+  reports: number;
+  savedReports: number;
+  files: number;
+};
+
+async function retentionHealth(): Promise<RetentionHealth | null> {
+  const { data, error } = await createAdminClient().rpc("retention_job_health");
+  return error ? null : data;
+}
+
+function recently(at?: string | null) {
+  return !!at && Date.now() - Date.parse(at) < 36 * 3_600_000;
 }
 
 export default async function AdminSettings() {
@@ -44,8 +58,11 @@ export default async function AdminSettings() {
   const provider = getScreeningProvider();
   const modelProvider = writingModelProvider();
   const channels = notificationChannels();
-  const [worker, model] = await Promise.all([workerStatus(), getModelSetting()]);
-  const { lastRun, healthy } = await retentionHealth();
+  const [worker, model, health] = await Promise.all([workerStatus(), getModelSetting(), retentionHealth()]);
+  const trigger = health?.lastTrigger;
+  const triggerBadge = recently(trigger?.at) ? on : off;
+  const lastAttempt = health?.lastAttempt;
+  const runBadge = recently(health?.lastSuccess) && lastAttempt?.event === "retention_run" ? on : off;
   const rows: [string, React.ReactNode][] = [
     ["Brand", brand.name],
     ["Free reports / day", `${freeReport.dailyLimit} per account (${freeReport.timezone})`],
@@ -73,7 +90,20 @@ export default async function AdminSettings() {
     ["Screening provider", `${provider.id} · ${provider.manual ? "manual (human-in-the-loop)" : "automated"}`],
     ["Card payments (Stripe)", isStripeConfigured() ? on() : off("Not configured: card option hidden")],
     ["Dev payments", devPaymentsEnabled() ? <Badge tone="warn" key="d">Enabled</Badge> : "Off"],
-    ["Retention job", healthy ? on("Last successful run " + formatDateTime(lastRun!.created_at)) : off(lastRun ? "Check worker · " + formatDateTime(lastRun.created_at) : "Awaiting first successful run")],
+    ["Maintenance credential", process.env.CRON_SECRET ? on() : off("Missing")],
+    ["Cloudflare trigger", trigger
+      ? triggerBadge(formatDateTime(trigger.at) + " · " + trigger.cron + " UTC")
+      : off(health ? "Awaiting first scheduled run" : "Status unavailable")],
+    ["Retention job", health?.lastSuccess
+      ? runBadge("Last successful run " + formatDateTime(health.lastSuccess))
+      : off(health ? "Awaiting first successful run" : "Status unavailable")],
+    ...(lastAttempt && lastAttempt.event !== "retention_run" ? [[
+      "Latest attempt",
+      off((lastAttempt.event === "retention_retry" ? "Files awaiting retry · " : "Failed · ") + formatDateTime(lastAttempt.at)),
+    ] as [string, React.ReactNode]] : []),
+    ["Pending maintenance", health
+      ? `${health.unpaid} overdue unpaid orders · ${health.reports} expired order reports · ${health.savedReports} expired saved reports · ${health.files} queued files`
+      : "Counts unavailable"],
     ["Source text kept", "Kept after completion unless removal is requested"],
     ["Unpaid orders", `Cancelled and text deleted after ${retention.unpaidOrderDays} days`],
     ["Reports kept", `${retention.reportDays} days after completion`],
