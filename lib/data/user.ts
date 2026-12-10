@@ -2,42 +2,49 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { withoutReportCalibration, type AutoReportResult } from "@/lib/auto-report/stitch";
+import { ACTIVE_STATUSES } from "@/lib/orders/status";
 import type { ReportRewrite } from "@/lib/auto-report/rewrite";
 import type {
   Order,
   OrderFile,
+  OrderSummary,
   PaymentClaim,
   PaymentRow,
   RefinementResultRow,
   ScreeningResultRow,
 } from "@/types/domain";
 
-/** All reads here use the user's session, so RLS decides what comes back. */
-
-export async function listOrders(limit = 50): Promise<Order[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("orders")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  return (data ?? []) as Order[];
+export async function listOrders(userId: string, size: number, page = 1, filter = "all") {
+  const db = await createClient();
+  let query = db.from("orders").select("id,title,service_type,price,status,created_at", { count: "exact" }).eq("user_id", userId);
+  if (filter === "active") query = query.in("status", ACTIVE_STATUSES);
+  if (filter === "completed") query = query.eq("status", "completed");
+  if (filter === "unpaid") query = query.eq("status", "awaiting_payment");
+  const offset = (page - 1) * size;
+  const { data, count, error } = await query.order("created_at", { ascending: false }).order("id").range(offset, offset + size - 1);
+  if (error) throw error;
+  const orders = (data ?? []) as OrderSummary[];
+  const awaiting = orders.filter(o => o.status === "awaiting_payment").map(o => o.id);
+  const pending = awaiting.length
+    ? await db.from("payment_claims").select("order_id").eq("user_id", userId).eq("status", "pending").in("order_id", awaiting)
+    : { data: [], error: null };
+  if (pending.error) throw pending.error;
+  return { orders, total: count ?? 0, pendingClaims: new Set((pending.data ?? []).map(c => String(c.order_id))) };
 }
 
-/** Order ids that have a payment claim waiting for the admin to check. */
-export async function listPendingClaimOrderIds(): Promise<Set<string>> {
-  const supabase = await createClient();
-  const { data } = await supabase.from("payment_claims").select("order_id").eq("status", "pending");
-  return new Set((data ?? []).map((c: { order_id: string }) => c.order_id));
+export async function personalOrderCounts() {
+  const { data, error } = await (await createClient()).rpc("personal_order_counts").single<{ active: number; completed: number; unpaid: number; confirming: number }>();
+  if (error || !data) throw error ?? new Error("Order totals unavailable");
+  return data;
 }
 
-export async function getOrderBundle(id: string) {
+export async function getOrderBundle(id: string, userId: string) {
   const supabase = await createClient();
-  const { data: order } = await supabase.from("orders").select("*").eq("id", id).maybeSingle<Order>();
+  const { data: order } = await supabase.from("orders").select("*").eq("id", id).eq("user_id", userId).maybeSingle<Order>();
   if (!order) return null;
   const [files, screening, refinement, payments, claims] = await Promise.all([
     supabase.from("order_files").select("*").eq("order_id", id),
-    supabase.from("screening_results").select("*").eq("order_id", id).maybeSingle<ScreeningResultRow>(),
+    supabase.from("screening_results").select("id,order_id,provider,ai_indicator,ai_indicator_note,similarity_percentage,screening_completed_at,report_storage_path,report_file_name").eq("order_id", id).maybeSingle<Omit<ScreeningResultRow, "admin_notes" | "result_metadata">>(),
     supabase.from("refinement_results").select("*").eq("order_id", id).maybeSingle<RefinementResultRow>(),
     supabase.from("payments").select("*").eq("order_id", id).order("created_at"),
     supabase.from("payment_claims").select("*").eq("order_id", id).order("created_at", { ascending: false }),

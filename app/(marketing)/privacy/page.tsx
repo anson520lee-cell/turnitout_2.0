@@ -24,8 +24,8 @@ export default function PrivacyPage() {
           <li><strong>Account:</strong> email address, optional display name, sign-in records.</li>
           <li><strong>Earlier free scans:</strong> the free scan has been withdrawn. Scan records made before then hold only scores and a risk level, never the text you pasted. You can delete them from Settings.</li>
           <li><strong>Orders:</strong> the document or text you submit, its title, any notes, the service chosen, and the result we deliver.</li>
-          <li><strong>Payments:</strong> for direct BEP20 USDT payments we record the transaction hash and match your receipt before confirming. You can also top up credits with crypto (USDT, USDC or BTC) through NOWPayments, or by PayPal or Alipay, and spend credits on orders. We keep your credit balance and transaction history, and for each crypto payment the coin, network, amount, deposit address, transaction status and the payment ID, so we can match your payment. For a PayPal or Alipay top-up we keep the transaction ID you give us so staff can confirm it by hand. We never ask for or store your wallet keys or seed phrase.</li>
-          <li><strong>Daily free report:</strong> to stop one person making many accounts we keep a salted one-way hash of your IP address (never the address itself) and a count for the day. Old counts are deleted automatically.</li>
+          <li><strong>Payments:</strong> for direct BEP20 USDT payments we record the transaction hash and match your receipt before confirming. You can submit a PayPal or Alipay top-up and spend credits on orders. We keep your credit balance and transaction history, and for each crypto payment the coin, network, amount, deposit address, transaction status and the payment ID, so we can match your payment. For a PayPal or Alipay top-up we keep the transaction ID you give us so staff can confirm it by hand. We never ask for or store your wallet keys or seed phrase.</li>
+          <li><strong>Daily free report:</strong> to stop one person making many accounts we keep a salted one-way hash of your IP address (never the address itself) and a count for the day. Daily cleanup removes expired counters and network hashes created under the current policy. Earlier records can be removed on request.</li>
         </ul>
         <h2>How documents are handled</h2>
         <ul>
@@ -33,20 +33,21 @@ export default function PrivacyPage() {
           <li>Access is limited to you and authorised staff, enforced by database access rules, and opened through signed links that expire after {uploads.signedUrlTtl} seconds.</li>
           <li>To generate a report, {provider} reviews your text section by section. {provider} also processes the relevant text when you request Writing Refinement. Your text is not sent to Turnitin or added to any paper repository. We keep the individual section responses until the report is complete.</li>
           <li>We do not put document contents in analytics or logs.</li>
-          <li>We may use text submitted from now on, with personal details removed, to maintain and improve the service.</li>
-          <li>Every status change and file access is recorded in an audit log.</li>
+          <li>We use your submitted work to provide the services you order. You can request deletion using the contact details below.</li>
+          <li>We record order status changes, staff access to submitted text, and each file download link issued by the site.</li>
         </ul>
         <h2>Retention</h2>
         <ul>
-          <li>{retentionSentence.source} A scheduled job does the deleting.</li>
-          <li>Orders left unpaid for {retention.unpaidOrderDays} days, with no payment reported, are cancelled and their text and files deleted straight away. Cancelling an unpaid order yourself deletes them at once.</li>
-          <li>Reports (including paid AI-writing risk reports, which quote the sentences they mark) are deleted {retention.reportDays} days after completion. The order itself, with its date and price, remains in your history until you ask us to delete it.</li>
-          <li>You can delete your scan history from Settings, or ask us to delete your account and all associated data at any time.</li>
+          <li>{retentionSentence.source}</li>
+          <li>Orders left unpaid for {retention.unpaidOrderDays} days with no recorded payment are cancelled. Cancellation clears their submitted text and queues uploaded files for removal. Failed file removals are retried. This also applies when you cancel an unpaid order yourself.</li>
+          <li>{retentionSentence.reports} Access ends after 90 days. Earlier records already overdue when the policy took effect are preserved in storage and can be removed on request. A report can reproduce the submitted writing from its sentence breakdown. The order itself, with its date and price, remains in your history until you ask us to delete it.</li>
+          <li>Settings lets you clear results from the retired free scan. To delete an order, its submitted writing, a current report or your whole account, contact support.</li>
         </ul>
         <h2>Third parties</h2>
         <ul>
           <li><strong>Supabase:</strong> authentication, database and file storage.</li>
-          <li><strong>NOWPayments:</strong> crypto payment processing (USDT, USDC, BTC).</li>
+          <li><strong>NOWPayments:</strong> processes earlier crypto payments and any new payments explicitly offered through its checkout.</li>
+          <li><strong>Resend:</strong> delivers staff notifications that can include account email, order references and payment details.</li>
           <li><strong>{provider}:</strong> processes text for reports and Writing Refinement.</li>
           <li><strong>Hosting provider:</strong> serves the website.</li>
         </ul>

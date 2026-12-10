@@ -4,7 +4,7 @@ import { AppHeader, EmptyState } from "@/components/layout/app-header";
 import { buttonClasses } from "@/components/ui/button";
 import { OrderRow } from "@/components/orders/order-row";
 import { DailyReportCard, type DailyReportStatus } from "@/components/orders/daily-report-card";
-import type { Order } from "@/types/domain";
+import type { OrderSummary } from "@/types/domain";
 import { ACTIVE_STATUSES, isScreening } from "@/lib/orders/status";
 import { reportFromLabel } from "@/config/services";
 
@@ -18,6 +18,7 @@ export function DashboardView({
   dailyReport,
   orders,
   pendingClaims,
+  totals,
   links = { settings: "/settings", orders: "/orders", order: (id: string) => `/orders/${id}` },
   reportHref = "/reports/new",
   preview = false,
@@ -26,17 +27,20 @@ export function DashboardView({
   displayName: string | null;
   /** The daily free report allowance; the card is left out when not given. */
   dailyReport?: DailyReportStatus;
-  orders: Order[];
+  orders: OrderSummary[];
+  totals?: { active: number; completed: number; unpaid: number; confirming: number };
   pendingClaims: Set<string>;
   /** Where the overview links to (the design preview keeps its links inside the preview). */
   links?: { settings: string; orders: string; order: (id: string) => string };
   reportHref?: string;
   preview?: boolean;
 }) {
-  const active = orders.filter((o) => ACTIVE_STATUSES.includes(o.status));
-  const completedScreenings = orders.filter((o) => o.status === "completed" && isScreening(o.service_type));
-  const unpaid = orders.filter((o) => o.status === "awaiting_payment" && !pendingClaims.has(o.id));
-  const confirming = orders.filter((o) => o.status === "awaiting_payment" && pendingClaims.has(o.id));
+  const counts = totals ?? {
+    active: orders.filter(o => ACTIVE_STATUSES.includes(o.status)).length,
+    completed: orders.filter(o => o.status === "completed" && isScreening(o.service_type)).length,
+    unpaid: orders.filter(o => o.status === "awaiting_payment" && !pendingClaims.has(o.id)).length,
+    confirming: orders.filter(o => o.status === "awaiting_payment" && pendingClaims.has(o.id)).length,
+  };
   const name = displayName || email.split("@")[0];
 
   return (
@@ -48,19 +52,19 @@ export function DashboardView({
           <dt>
             <span className="nav-idx">01</span> Active orders
           </dt>
-          <dd className="app-stat-num">{active.length}</dd>
-          {confirming.length > 0 && (
+          <dd className="app-stat-num">{counts.active}</dd>
+          {counts.confirming > 0 && (
             <dd className="app-stat-note">
-              {confirming.length} payment{confirming.length > 1 ? "s" : ""} being confirmed
+              {counts.confirming} payment{counts.confirming > 1 ? "s" : ""} being confirmed
             </dd>
           )}
-          {unpaid.length > 0 && <dd className="app-stat-note text-warn">{unpaid.length} awaiting payment</dd>}
+          {counts.unpaid > 0 && <dd className="app-stat-note text-warn">{counts.unpaid} awaiting payment</dd>}
         </div>
         <div className="app-stat">
           <dt>
             <span className="nav-idx">02</span> Completed reports
           </dt>
-          <dd className="app-stat-num">{completedScreenings.length}</dd>
+          <dd className="app-stat-num">{counts.completed}</dd>
         </div>
         <div className="app-stat">
           <dt>

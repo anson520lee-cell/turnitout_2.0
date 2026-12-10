@@ -4,7 +4,7 @@ import { AppHeader, EmptyState } from "@/components/layout/app-header";
 import { buttonClasses } from "@/components/ui/button";
 import { OrderRow } from "@/components/orders/order-row";
 import { ACTIVE_STATUSES } from "@/lib/orders/status";
-import type { Order } from "@/types/domain";
+import type { OrderSummary } from "@/types/domain";
 
 export const ORDER_FILTERS = [
   { id: "all", label: "All" },
@@ -13,7 +13,7 @@ export const ORDER_FILTERS = [
   { id: "unpaid", label: "Awaiting payment" },
 ] as const;
 
-export function filterOrders(all: Order[], filter: string) {
+export function filterOrders(all: OrderSummary[], filter: string) {
   return all.filter((o) =>
     filter === "active" ? ACTIVE_STATUSES.includes(o.status)
     : filter === "completed" ? o.status === "completed"
@@ -35,7 +35,7 @@ export function OrdersView({
   order = (id: string) => `/orders/${id}`,
   reportHref = "/reports/new",
 }: {
-  orders: Order[];
+  orders: OrderSummary[];
   pendingClaims: Set<string>;
   filter: string;
   reportHref?: string;

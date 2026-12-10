@@ -23,7 +23,7 @@ export function RefinementResult({
         <Card className="p-5 sm:p-6">
           <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-fg-subtle">Original</p>
           <div className="mt-3 max-h-[520px] overflow-auto whitespace-pre-wrap font-serif text-[15px] leading-[1.8] text-fg-muted">
-            {original ?? "The original text has been deleted under the retention policy."}
+            {original ?? "The original text is unavailable."}
           </div>
         </Card>
         <Card strong className="p-5 sm:p-6">

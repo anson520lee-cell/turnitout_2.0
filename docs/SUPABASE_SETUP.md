@@ -1,19 +1,15 @@
 # Connecting accounts (Supabase)
 
-**Status 2026-10-05:** project `zero-percent` (Singapore) is already created and all four migrations are applied. Only steps 3–5 below remain (they need your dashboard / Vercel).
+## 1. Create or select the project
 
-(Steps 1–2 are only needed if you ever make a fresh project.)
+Use a separate Supabase project for each environment. Keep its database password and service-role key in the environment's secret store.
 
-Until this is done, sign-up/login show "Getting accounts ready" and report/refinement orders can't be submitted. The free scan works either way.
+## 2. Apply the schema and configure background work
 
-## 1. Create the project
-1. supabase.com → New project (any name, pick a region near Hong Kong, e.g. Singapore). Save the database password somewhere safe.
-2. Wait about 2 minutes until it says "Healthy".
-
-## 2. Create the tables (one paste, only for a fresh project)
-1. Left menu → **SQL Editor** → **New query**.
-2. Open `supabase/setup.sql` in this repo, copy everything, paste, press **Run**. Run it **once only**.
-3. You should see "Success. No rows returned". (This makes tables, security rules and the private file buckets.)
+1. Run `supabase link --project-ref <project-ref>` against the intended project, then `supabase db push`. The installation source is the complete ordered directory `supabase/migrations/`. For a new local database, `supabase start` applies those migrations.
+2. In the new project's SQL Editor as database owner, run `select scheduler_private.configure_queue('https://your-site.example');`, replacing the URL with this environment's trusted HTTPS origin. It registers the minute job and stores its credential in Vault. Existing deployments keep their runner until explicitly reconfigured.
+3. Check `select jobname, schedule, active from cron.job where jobname in ('chunk-queue-runner','report-state-maintenance');`. The maintenance job does its work inside Postgres. An idle report queue skips the HTTP call.
+4. Deploy the Worker with its daily trigger from `wrangler.jsonc`, configure `CRON_SECRET`, and confirm the last successful run in Admin Settings.
 
 ## 3. Sign-in settings
 Authentication → **URL Configuration**:

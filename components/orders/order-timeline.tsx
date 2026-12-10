@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { flowFor, statusMeta, stepIndex, type OrderStatus } from "@/lib/orders/status";
+import { flowFor, statusMeta, type OrderStatus } from "@/lib/orders/status";
 import type { ServiceType } from "@/config/pricing";
 import { cn } from "@/lib/utils";
 
@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
  * line, the current one is a ring with a slow halo, the rest are hollow.
  * The lit part draws in when the page opens, so the eye lands on "now".
  */
-export function OrderTimeline({ type, status }: { type: ServiceType; status: OrderStatus }) {
-  const flow = flowFor(type);
-  const current = stepIndex(type, status);
+export function OrderTimeline({ type, status, manual = false }: { type: ServiceType; status: OrderStatus; manual?: boolean }) {
+  const flow = flowFor(type, manual);
+  const current = flow.indexOf(status);
   if (status === "cancelled") {
     return <p className="text-[13px] text-risk">This order was cancelled.</p>;
   }

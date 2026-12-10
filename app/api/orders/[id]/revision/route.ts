@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionUser } from "@/lib/auth/session";
+import { audit } from "@/lib/audit";
 import { uuid } from "@/lib/validation/schemas";
 
 /** Downloads a completed refinement as plain text. RLS limits it to the owner. */
@@ -16,6 +17,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/orders/[id]
     .eq("order_id", id)
     .maybeSingle();
   if (!data) return new NextResponse("Not found", { status: 404 });
+  await audit("revision_downloaded", { actorId: user.id, orderId: id, required: true });
   const body = data.reviewer_notes
     ? `${data.revised_text}\n\n---\nReviewer notes:\n${data.reviewer_notes}\n`
     : `${data.revised_text}\n`;

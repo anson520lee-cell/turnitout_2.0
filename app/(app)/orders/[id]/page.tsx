@@ -33,6 +33,7 @@ import { getCreditBalance } from "@/lib/credits";
 import { repriceUnpaid } from "@/lib/orders/reprice";
 import { creditsHeldFor } from "@/lib/orders/held-credits";
 import { payFirstFor } from "@/lib/payments/pay-first";
+import { reportExpired } from "@/lib/orders/report-availability";
 import { formatDateTime, shortId } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Order" };
@@ -41,7 +42,9 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   const { id } = await params;
   const sp = await searchParams;
   if (!uuid.safeParse(id).success) notFound();
-  const bundle = await getOrderBundle(id);
+  const viewer = await getSessionUser();
+  if (!viewer) notFound();
+  const bundle = await getOrderBundle(id, viewer.id);
   if (!bundle) notFound();
   const { file, screening, refinement, payments, claims } = bundle;
   // An unpaid order made before a price change shows (and is charged) the current price.
@@ -55,17 +58,17 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   const confirmingCard = sp.checkout === "success" && unpaid && !pendingClaim;
   const rejectedClaim = unpaid && !pendingClaim && claims[0]?.status === "rejected" ? claims[0] : null;
   // Reports are made automatically, piece by piece, while this page is open.
-  const auto = screeningOrder ? await getAutoReport(order.id) : null;
+  const expired = reportExpired(order);
+  const auto = screeningOrder && !expired ? await getAutoReport(order.id) : null;
   const rewrite = order.status === "completed" && auto?.result ? await getReportRewrite(order.id) : null;
   // A paid report with pasted text and no automatic report yet (an order from before reports became automatic) starts one now.
   const waitingStatus = ["paid", "queued", "screening"].includes(order.status);
   const autoRunning = waitingStatus && (auto ? auto.status === "running" : screeningOrder && Boolean(order.source_text));
   const canStartRewrite = rewrite && !rewrite.saved;
-  const [viewer, reportEstimateMs, refinementEstimateMs, rewriteBalance] = await Promise.all([
-    getSessionUser(),
+  const [reportEstimateMs, refinementEstimateMs, rewriteBalance] = await Promise.all([
     autoRunning ? estimateReportPlayback(order.source_text ?? "") : 0,
     canStartRewrite && auto?.result ? estimateRefinementPlayback(auto.result) : 0,
-    canStartRewrite ? getCreditBalance() : 0,
+    canStartRewrite ? getCreditBalance(viewer.id) : 0,
   ]);
   const canSkip = canSkipAnimations(viewer);
   // Writing Refinement is free for an admin. Existing suggestions can be opened without a new estimate.
@@ -76,7 +79,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   } : null;
   const inProgress = ACTIVE_STATUSES.includes(order.status) && !autoRunning;
   const reference = paymentReference(order.id);
-  const balance = unpaid ? await getCreditBalance() : 0;
+  const balance = unpaid ? await getCreditBalance(viewer.id) : 0;
   const shortfall = Math.max(0, toCredits(order.price) - balance);
   const suggestedUsd = Math.min(topUp.maxUsd, Math.max(topUp.minUsd, Math.ceil(shortfall / CREDITS_PER_USD)));
   // Pay just this order (Alipay): the exact price, no top-up, when credits don't cover the order. Credits on the account
@@ -114,7 +117,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       )}
 
       <Card className="mb-5 p-5 sm:p-6">
-        <OrderTimeline type={order.service_type} status={order.status} />
+        <OrderTimeline type={order.service_type} status={order.status} manual={screeningOrder && Boolean(file) && !auto} />
         {order.status !== "completed" && order.status !== "cancelled" && (
           <p className="mt-5 border-t border-[var(--line)] pt-4 text-[13px] text-fg-muted">
             {pendingClaim ? "You've reported a payment. We're checking it now." : statusMeta[order.status].customerHint}
@@ -129,15 +132,16 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         </Card>
       )}
       {auto?.status === "failed" && (
-        <div className="mb-5"><FormMessage>We couldn&rsquo;t finish this report. What you paid has been returned to your account as credits. Please try again in a little while.</FormMessage></div>
+        <div className="mb-5"><FormMessage>We couldn&rsquo;t finish this report. Your Billing history shows any returned credits. An external payment still under review is credited after it is verified.</FormMessage></div>
       )}
       {order.status === "completed" && auto?.result && (
         <AutoReportView title={order.title} finishedAt={formatDateTime(auto.updatedAt)} result={auto.result} rewrite={rewrite && rewriteOffer ? { orderId: order.id, saved: rewrite.saved, sourceText: order.source_text, canSkip, ...rewriteOffer } : undefined} />
       )}
-      {order.status === "completed" && screeningOrder && !auto && screening && (
+      {expired && <div className="mb-5"><FormMessage tone="info">The 90-day period to view this report has ended. The order remains in your history.</FormMessage></div>}
+      {order.status === "completed" && !expired && screeningOrder && !auto && screening && (
         <ScreeningReport order={order} file={file} result={screening} />
       )}
-      {order.status === "completed" && !screeningOrder && refinement && (
+      {order.status === "completed" && !expired && !screeningOrder && refinement && (
         <RefinementResult orderId={order.id} original={order.source_text} revised={refinement.revised_text} notes={refinement.reviewer_notes} />
       )}
 
@@ -305,9 +309,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           <Card strong className="p-5 sm:p-7">
             <h2 className="text-[15px] font-semibold">Order cancelled</h2>
             <p className="mt-1 text-[13px] text-fg-muted">
-              {screeningOrder
-                ? "Nothing was charged and your text has been deleted. You can start a new one whenever you like."
-                : "Writing Refinement is no longer offered, so this order was cancelled. Anything you paid for it was returned to your balance as credits, which you can use for reports."}
+              {order.source_deleted_at ? "Your submitted text and files have been deleted." : order.source_cleanup_requested_at ? "Your submitted text has been cleared. File removal is queued and will retry automatically." : order.source_text || file ? "Your submitted work is still stored. Contact support if you want it deleted." : "Your order is closed. You can check your payment and refund history in Billing."}
             </p>
             <Link href="/reports/new" prefetch className={buttonClasses("primary", "lg", "mt-5")}>
               Get a new report

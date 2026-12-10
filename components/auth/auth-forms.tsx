@@ -95,7 +95,7 @@ export function SignupForm({ google }: { google: boolean }) {
 
   return (
     <>
-      <Heading title="Create your account" body={<>One free full report every day. Already have an account? <Link href="/login" className="text-accent hover:underline">Log in</Link></>} />
+      <Heading title="Create your account" body={<>One free full report every day. Already have an account? <Link href={`/login?next=${encodeURIComponent(next)}`} className="text-accent hover:underline">Log in</Link></>} />
       {google && (
         <>
           <GoogleButton next={next} />
@@ -122,7 +122,7 @@ export function SignupForm({ google }: { google: boolean }) {
           router.refresh();
         }}
       >
-        <Field label="Name" htmlFor="name" hint="Optional. Shown only to you.">
+        <Field label="Name" htmlFor="name" hint="Optional. Visible to you and authorised staff.">
           <Input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
         </Field>
         <Field label="Email" htmlFor="email">

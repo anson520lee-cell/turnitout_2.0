@@ -4,7 +4,7 @@ import { getCreditBalance } from "@/lib/credits";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const credits = await getCreditBalance();
+  const credits = await getCreditBalance(user.id);
   return (
     <div className="relative min-h-dvh lg:flex">
       <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(50%_40%_at_70%_0%,rgb(91_140_255/0.08),transparent_70%)]" />

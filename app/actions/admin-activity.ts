@@ -15,6 +15,6 @@ export async function viewOrderText(orderId: unknown): Promise<{ ok: true; text:
   if (!id.success) return { ok: false, message: "Unknown order." };
   const { data } = await createAdminClient().from("orders").select("source_text").eq("id", id.data).maybeSingle<{ source_text: string | null }>();
   if (!data?.source_text) return { ok: false, message: "This text is no longer stored (deleted under the retention policy)." };
-  await audit("admin_viewed_text", { actorId: admin.id, orderId: id.data, detail: { via: "activity" } });
+  await audit("admin_viewed_text", { actorId: admin.id, orderId: id.data, detail: { via: "activity" }, required: true });
   return { ok: true, text: data.source_text };
 }

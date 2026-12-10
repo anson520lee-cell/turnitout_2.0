@@ -1,13 +1,10 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getScreeningProvider } from "@/lib/screening";
 import { audit } from "@/lib/audit";
-import { isScreening } from "@/lib/orders/status";
 import { chunkText } from "@/lib/chunking";
 import { PIECE_SIZE } from "@/lib/auto-report/stitch";
 import { enqueueRefinementDraft, localModelEnabled } from "@/lib/local-model/jobs";
 import { localModel } from "@/config/app";
-import type { ScreeningServiceType } from "@/config/pricing";
 import type { Order } from "@/types/domain";
 
 /**
@@ -47,77 +44,17 @@ export async function markOrderPaid(args: {
     return { ok: false, reason: "amount mismatch" };
   }
 
-  const { data: existing } = await db
-    .from("payments")
-    .select("id")
-    .eq("provider", args.provider)
-    .eq("provider_payment_id", args.providerPaymentId)
-    .maybeSingle();
-  const duplicate = Boolean(existing);
-
-  await db.from("payments").upsert(
-    {
-      order_id: order.id,
-      provider: args.provider,
-      provider_payment_id: args.providerPaymentId,
-      amount: args.amount,
-      currency: args.currency.toLowerCase(),
-      status: "succeeded",
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "provider,provider_payment_id" },
-  );
-
-  if (order.status !== "awaiting_payment") {
-    if (!duplicate) {
-      await audit("payment_after_close", { orderId: order.id, detail: { provider: args.provider, status: order.status } });
-    }
-    return { ok: true, newlyPaid: false, duplicate, order };
+  const { data: stored, error } = await db.rpc("record_external_order_payment", {
+    p_order: order.id, p_provider: args.provider, p_ref: args.providerPaymentId, p_amount: args.amount,
+    p_currency: args.currency, p_size: PIECE_SIZE, p_pieces: order.source_text ? chunkText(order.source_text, PIECE_SIZE).length : 0,
+  });
+  if (error || !stored) return { ok: false, reason: "update failed" };
+  if (stored.state === "missing") return { ok: false, reason: "order not found" };
+  if (stored.state === "mismatch") return { ok: false, reason: "amount mismatch" };
+  if (stored.state !== "paid") return { ok: true, newlyPaid: false, duplicate: stored.state === "duplicate", order: { ...order, status: stored.status ?? order.status } };
+  if (order.service_type === "refinement" && localModelEnabled() && localModel.refinementDrafts) {
+    const queued = await enqueueRefinementDraft(order.id);
+    if (queued.ok) await audit("model_draft_requested", { orderId: order.id });
   }
-
-  const now = new Date().toISOString();
-  const { data: moved, error } = await db
-    .from("orders")
-    .update({ status: "paid", paid_at: now, updated_at: now })
-    .eq("id", order.id)
-    .eq("status", "awaiting_payment")
-    .select("id");
-  if (error) return { ok: false, reason: "update failed" };
-  // Another delivery (or another payment method) got here first.
-  if (!moved?.length) return { ok: true, newlyPaid: false, duplicate, order };
-  await audit("order_paid", { orderId: order.id, detail: { provider: args.provider } });
-
-  if (isScreening(order.service_type) && order.source_text) {
-    // Pasted-text reports are made automatically: the order page makes them piece by piece (lib/auto-report/run.ts).
-    const total = chunkText(order.source_text, PIECE_SIZE).length;
-    await db.from("auto_reports").upsert({ order_id: order.id, piece_size: PIECE_SIZE, total_pieces: total }, { onConflict: "order_id", ignoreDuplicates: true });
-    await db.from("orders").update({ status: "screening", updated_at: now }).eq("id", order.id).eq("status", "paid");
-  } else if (isScreening(order.service_type)) {
-    // Older file-upload report orders were made by hand; the manual provider only queues them.
-    const file = await db
-      .from("order_files")
-      .select("storage_path,file_name")
-      .eq("order_id", order.id)
-      .maybeSingle();
-    await getScreeningProvider().createScreening({
-      orderId: order.id,
-      serviceType: order.service_type as ScreeningServiceType,
-      documentPath: file.data?.storage_path ?? "",
-      fileName: file.data?.file_name ?? "",
-    });
-  } else {
-    await db
-      .from("orders")
-      .update({ status: "queued", updated_at: now })
-      .eq("id", order.id)
-      .eq("status", "paid");
-    // A first draft from the owner's local model, for an admin to review and
-    // edit. It never goes to the customer by itself.
-    if (localModelEnabled() && localModel.refinementDrafts) {
-      const queued = await enqueueRefinementDraft(order.id);
-      if (queued.ok) await audit("model_draft_requested", { orderId: order.id });
-    }
-  }
-  await audit("order_queued", { orderId: order.id });
-  return { ok: true, newlyPaid: true, duplicate, order };
+  return { ok: true, newlyPaid: true, duplicate: false, order };
 }

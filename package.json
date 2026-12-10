@@ -31,8 +31,11 @@
     "unpdf": "^1.8.1",
     "zod": "^4.6.5"
   },
+  "overrides": {
+    "@node-minify/terser": { "terser": "5.51.4" }
+  },
   "devDependencies": {
-    "@opennextjs/cloudflare": "1.20.17",
+    "@opennextjs/cloudflare": "1.20.20",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.6",
@@ -44,6 +47,6 @@
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
-    "wrangler": "4.168.0"
+    "wrangler": "4.172.1"
   }
 }

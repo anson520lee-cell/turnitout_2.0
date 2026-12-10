@@ -40,7 +40,7 @@ export async function payFirstFor(userId: string): Promise<PayFirst> {
 export async function startedOnClaim(claim: Pick<PaymentClaim, "id" | "method" | "order_id">): Promise<boolean> {
   const db = createAdminClient();
   const [{ data: pay }, { data: order }] = await Promise.all([
-    db.from("payments").select("id").eq("provider", claim.method).eq("provider_payment_id", claim.id).maybeSingle(),
+    db.from("payments").select("id").eq("provider", claim.method).eq("provider_payment_id", claim.id).eq("status", "succeeded").maybeSingle(),
     db.from("orders").select("status").eq("id", claim.order_id).maybeSingle<{ status: string }>(),
   ]);
   return Boolean(pay && order && order.status !== "awaiting_payment");

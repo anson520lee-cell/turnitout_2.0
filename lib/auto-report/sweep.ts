@@ -20,31 +20,11 @@ const IDLE_MS = 90_000;
 export async function advanceIdleReport(): Promise<{ orderId: string; state: ReportState } | null> {
   const db = createAdminClient();
   const cutoff = new Date(Date.now() - IDLE_MS).toISOString();
-  const { data: orders } = await db
-    .from("orders")
-    .select("id,updated_at")
-    .in("status", ["paid", "queued", "screening"])
-    .neq("service_type", "refinement")
-    .not("source_text", "is", null)
-    .lt("updated_at", cutoff)
-    .order("updated_at", { ascending: true })
-    .limit(10)
-    .returns<{ id: string; updated_at: string }[]>();
-  if (!orders?.length) return null;
-  const { data: reports } = await db
-    .from("auto_reports")
-    .select("order_id,status,updated_at,lease_until")
-    .in("order_id", orders.map((o) => o.id))
-    .returns<{ order_id: string; status: string; updated_at: string; lease_until: string | null }[]>();
-  const byOrder = new Map((reports ?? []).map((r) => [r.order_id, r]));
-  const now = new Date().toISOString();
-  const idle = orders.find((o) => {
-    const r = byOrder.get(o.id);
-    if (!r) return true; // paid, report not started yet
-    return r.status === "running" && r.updated_at < cutoff && (!r.lease_until || r.lease_until < now);
-  });
-  if (!idle) return null;
-  return { orderId: idle.id, state: await advanceAutoReport(idle.id) };
+  const { error: recoveryError } = await db.rpc("reap_report_rewrite_holds");
+  if (recoveryError) throw new Error("Could not recover expired reservations");
+  const { data: orderId, error } = await db.rpc("next_idle_report", { p_cutoff: cutoff });
+  if (error) throw new Error("Could not find an idle report");
+  return orderId ? { orderId, state: await advanceAutoReport(orderId) } : null;
 }
 
 /*

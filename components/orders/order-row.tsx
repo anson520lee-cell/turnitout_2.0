@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { NavigationLink as Link } from "@/components/ui/navigation-link";
 import { ArrowRight } from "lucide-react";
-import type { Order } from "@/types/domain";
+import type { OrderSummary } from "@/types/domain";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { serviceLabels } from "@/config/services";
@@ -13,7 +13,7 @@ import { formatDate, shortId } from "@/lib/utils";
  * price and status. Hovering answers in beats (the rule lights, the row
  * shifts, the arrow moves); pressing sinks it.
  */
-export function OrderRow({ order, href, paymentPending, index }: { order: Order; href?: string; paymentPending?: boolean; index?: number }) {
+export function OrderRow({ order, href, paymentPending, index }: { order: OrderSummary; href?: string; paymentPending?: boolean; index?: number }) {
   return (
     <li className="app-row" style={index !== undefined ? ({ "--i": index } as CSSProperties) : undefined}>
       <Link href={href ?? `/orders/${order.id}`} data-press className="app-row-link group">

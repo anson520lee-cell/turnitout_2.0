@@ -23,7 +23,7 @@ export default function ServicesPage() {
             <details>
               <summary>How refinement works <Plus size={15} aria-hidden /></summary>
               <p>
-              After a report is finished, you can ask for a rewrite of each flagged sentence, made to bring the AI score down: the result is re-checked by the same detector and what still reads as AI is rewritten again. To get the score down a suggestion may change what a sentence says; numbers, names, quotations and citations are never changed, and you choose which suggestions to use. It costs three times the price of the report and is charged only when suggestions are ready. It does not guarantee any result in any checker.
+              After a report is finished, you can ask for a rewrite of each flagged sentence, made to bring the AI score down: the result is re-checked by the same detector and what still reads as AI is rewritten again. To get the score down a suggestion may change what a sentence says; numbers, names, quotations and citations are never changed, and you choose which suggestions to use. It costs three times the price of the report with credits reserved while the suggestions are written and returned if none are delivered. It does not guarantee any result in any checker.
             </p>
             </details>
             <div className={styles.refineLinks}>

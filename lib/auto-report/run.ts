@@ -3,12 +3,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { WritingModelError, WritingModelRunError, writingModelEnabled } from "@/lib/writing-model";
 import { logModelCall, paidPieceLimitReached } from "@/lib/model-usage";
 import { getModelSetting, getScanReportPrompt } from "@/lib/site-settings";
-import { audit } from "@/lib/audit";
-import { refundFreeReport } from "@/lib/free-report";
-import { DIRECT_PAY_METHODS } from "@/config/payments";
-import { toCredits } from "@/config/pricing";
-import { shortId } from "@/lib/utils";
-import { creditsHeldFor } from "@/lib/orders/held-credits";
 import { PIECE_SIZE, withoutReportCalibration, type AutoReportResult, type PieceRead } from "./stitch";
 import { reportBasis, textHash } from "./reuse";
 import { parseReviewPiece, prepareReview, reviewSystem } from "./review";
@@ -60,51 +54,11 @@ function pieceEnvelope(report: string): { basis: string; output: string } | null
   }
 }
 
-async function failReport(orderId: string, reason: string): Promise<void> {
+async function failReport(orderId: string, reason: string, lease: string | null = null): Promise<ReportState["state"]> {
   const db = createAdminClient();
-  const { data: order } = await db.from("orders").select("id,user_id,price,status").eq("id", orderId).maybeSingle<OrderRow>();
-  const now = new Date().toISOString();
-  await db.from("auto_reports").update({ status: "failed", error: reason, lease_until: null, updated_at: now }).eq("order_id", orderId);
-  if (!order || order.status === "cancelled") return;
-  // Only the call that actually cancels the order refunds it: two calls failing at once must not refund twice.
-  const { data: moved } = await db
-    .from("orders")
-    .update({ status: "cancelled", cancelled_at: now, updated_at: now })
-    .eq("id", orderId)
-    .neq("status", "cancelled")
-    .select("id");
-  if (!moved?.length) return;
-  // Nothing was delivered: give back what the customer paid, as credits (an owner test order paid nothing). An order
-  // paid directly by Alipay gets the same number of credits its price was worth.
-  const { data: paid } = await db
-    .from("payments")
-    .select("id,provider,provider_payment_id")
-    .eq("order_id", orderId)
-    .in("provider", ["credits", ...DIRECT_PAY_METHODS])
-    .eq("status", "succeeded")
-    .limit(1)
-    .maybeSingle<{ id: string; provider: string; provider_payment_id: string }>();
-  let refund = paid ? toCredits(order.price) : 0;
-  if (paid && paid.provider !== "credits") {
-    // Started before the Alipay payment was checked: refund now only the credits used first. The Alipay part is
-    // refunded when the admin finds the payment (confirmPaymentClaim), never for a number nobody paid.
-    const { data: claim } = await db.from("payment_claims").select("status").eq("id", paid.provider_payment_id).maybeSingle<{ status: string }>();
-    if (claim?.status === "pending") refund = await creditsHeldFor(orderId);
-  }
-  if (refund > 0) {
-    await db.rpc("credit_add", {
-      p_user: order.user_id,
-      p_amount: refund,
-      p_kind: "refund",
-      p_order: orderId,
-      p_topup: null,
-      p_note: `Refund: report ${shortId(orderId)} could not be completed`,
-    });
-  }
-  // A daily free report that could not be made gives the day's allowance back.
-  const freeBack = await refundFreeReport(orderId);
-  await db.from("auto_report_pieces").delete().eq("order_id", orderId);
-  await audit("report_failed", { orderId, detail: { reason, refunded: refund > 0 || freeBack, credits: refund } });
+  const { data, error } = await db.rpc("fail_report_and_settle", { p_order: orderId, p_reason: reason, p_lease: lease });
+  if (error) throw new Error("Could not settle this report");
+  return data?.state === "failed" ? "failed" : data?.state === "done" ? "done" : "running";
 }
 
 /**
@@ -114,10 +68,12 @@ async function failReport(orderId: string, reason: string): Promise<void> {
  */
 export async function earlierResult(userId: string, orderId: string, hash: string, basis: string): Promise<AutoReportResult | null> {
   const db = createAdminClient();
+  const liveSince = new Date(Date.now() - 90 * 86_400_000).toISOString();
   const [{ data: same }, { data: checked }] = await Promise.all([
     db
       .from("auto_reports")
-      .select("order_id,result")
+      .select("order_id,result,orders!inner(user_id,completed_at,report_expired_at)")
+      .eq("orders.user_id", userId).is("orders.report_expired_at", null).gt("orders.completed_at", liveSince)
       .eq("status", "done")
       .eq("result->reuse->>text", hash)
       .eq("result->reuse->>basis", basis)
@@ -128,7 +84,8 @@ export async function earlierResult(userId: string, orderId: string, hash: strin
       .returns<{ order_id: string; result: AutoReportResult }[]>(),
     db
       .from("auto_reports")
-      .select("order_id,rewrite")
+      .select("order_id,rewrite,orders!inner(user_id,completed_at,report_expired_at)")
+      .eq("orders.user_id", userId).is("orders.report_expired_at", null).gt("orders.completed_at", liveSince)
       .eq("rewrite->check->result->reuse->>text", hash)
       .eq("rewrite->check->result->reuse->>basis", basis)
       .order("created_at", { ascending: true })
@@ -137,10 +94,7 @@ export async function earlierResult(userId: string, orderId: string, hash: strin
   ]);
   const found = [...(same ?? []), ...(checked ?? []).map((r) => ({ order_id: r.order_id, result: r.rewrite.check.result }))];
   if (!found.length) return null;
-  // Only this account's own earlier reports count: another account never gets a result made for someone else.
-  const { data: mine } = await db.from("orders").select("id").eq("user_id", userId).in("id", found.map((r) => r.order_id)).returns<{ id: string }[]>();
-  const own = new Set((mine ?? []).map((o) => o.id));
-  const report = found.find((r) => own.has(r.order_id) && r.result.reviewFormat === 1
+  const report = found.find((r) => r.result.reviewFormat === 1
     && r.result.pieces.total > 0 && r.result.pieces.reviewed === r.result.pieces.total)?.result;
   // A scorer update can reuse the validated labels without another provider call.
   return report ? withoutReportCalibration(report) : null;
@@ -157,17 +111,19 @@ export async function advanceAutoReport(orderId: string): Promise<ReportState> {
 
   const { data: report } = await db.from("auto_reports").select("status").eq("order_id", orderId).maybeSingle<{ status: string }>();
   if (report?.status === "done") {
-    if (order.status === "screening") {
-      await db.from("orders").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", orderId).eq("status", "screening");
+    if (order.status === "cancelled") return { state: "failed", ...empty };
+    if (order.status !== "completed") {
+      const { data, error } = await db.rpc("finish_automatic_report", { p_order: order.id, p_lease: null, p_result: null, p_reused: false });
+      if (error || !data) return { state: "running", reviewed: total, total };
     }
     return { state: "done", reviewed: total, total };
   }
   if (order.status === "completed") return { state: "done", reviewed: total, total };
-  if (report?.status === "failed" || order.status === "cancelled") return { state: "failed", reviewed: 0, total };
+  if (order.status === "cancelled") return { state: "failed", reviewed: 0, total };
+  if (report?.status === "failed") return { state: await failReport(order.id, "review previously failed"), reviewed: 0, total };
   if (!["paid", "queued", "screening"].includes(order.status)) return { state: "running", ...empty, total };
   if (!total) {
-    await failReport(orderId, "no text");
-    return { state: "failed", ...empty };
+    return { state: await failReport(orderId, "no text"), ...empty };
   }
   if (!report) {
     await db.from("auto_reports").upsert({ order_id: orderId, piece_size: PIECE_SIZE, total_pieces: total }, { onConflict: "order_id", ignoreDuplicates: true });
@@ -239,8 +195,7 @@ export async function advanceAutoReport(orderId: string): Promise<ReportState> {
   let paused = false;
   if (!result && todo.length) {
     if (!writingModelEnabled()) {
-      await failReport(orderId, "reviewer not configured");
-      return { state: "failed", reviewed: 0, total };
+      return { state: await failReport(orderId, "reviewer not configured", lease), reviewed: 0, total };
     }
     if (await paidPieceLimitReached()) {
       paused = true;
@@ -252,7 +207,6 @@ export async function advanceAutoReport(orderId: string): Promise<ReportState> {
           while (next < batchSize && Date.now() - started < START_BEFORE_MS) {
             const idx = todo[next++];
             const attempts = (attemptsByPiece.get(idx) ?? 0) + 1;
-            const row = { order_id: orderId, idx, attempts, updated_at: new Date().toISOString() };
             let read: PieceRead | null = null;
             let output = "";
             let truncated = false;
@@ -268,10 +222,11 @@ export async function advanceAutoReport(orderId: string): Promise<ReportState> {
               if (e instanceof WritingModelRunError) await logModelCall("paid_report", { ok: false, error: e });
               else if (!(e instanceof WritingModelError)) console.error("auto report piece failed", e);
             }
-            const { error } = await db.from("auto_report_pieces").upsert({
-              ...row, report: JSON.stringify({ basis, output }), ok: Boolean(read), truncated, ms,
-            }, { onConflict: "order_id,idx" });
-            if (!error) {
+            const { data: stored, error } = await db.rpc("save_report_piece", {
+              p_order: orderId, p_lease: lease, p_idx: idx, p_attempts: attempts,
+              p_report: JSON.stringify({ basis, output }), p_ok: Boolean(read), p_truncated: truncated, p_ms: ms,
+            });
+            if (stored && !error) {
               attemptsByPiece.set(idx, attempts);
               if (read) reads.set(idx, read);
             }
@@ -295,24 +250,18 @@ export async function advanceAutoReport(orderId: string): Promise<ReportState> {
       if (confirmed) result = confirmed;
       else finalBasis = basis;
     }
-    const at = new Date().toISOString();
-    const { data: saved } = await db.from("auto_reports")
-      .update({ status: "done", result: { ...result, reuse: { text: hash, basis: finalBasis } }, lease_until: null, updated_at: at })
-      .eq("order_id", orderId).eq("status", "running").eq("lease_until", lease).select("order_id");
-    if (!saved?.length) {
+    const { data: saved, error } = await db.rpc("finish_automatic_report", {
+      p_order: orderId, p_lease: lease, p_result: { ...result, reuse: { text: hash, basis: finalBasis } }, p_reused: reused,
+    });
+    if (error || !saved) {
       await release();
       return { state: "running", reviewed, total };
     }
-    await db.from("orders").update({ status: "completed", completed_at: at, updated_at: at }).eq("id", orderId).eq("status", "screening");
-    // The pieces were only there to resume an interrupted report.
-    await db.from("auto_report_pieces").delete().eq("order_id", orderId);
-    await audit("report_completed", { orderId, detail: { pieces: total, ...(reused ? { reused: true } : {}) } });
     return { state: "done", reviewed, total };
   }
   const stuck = [...attemptsByPiece].some(([idx, attempts]) => !reads.has(idx) && attempts >= MAX_ATTEMPTS);
   if (stuck && !paused) {
-    await failReport(orderId, "a piece could not be reviewed");
-    return { state: "failed", reviewed, total };
+    return { state: await failReport(orderId, "a piece could not be reviewed", lease), reviewed, total };
   }
   await release();
   return { state: "running", reviewed, total, ...(paused ? { paused: "daily_limit" as const } : {}) };

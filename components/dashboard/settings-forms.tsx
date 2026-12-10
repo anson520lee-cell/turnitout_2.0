@@ -29,11 +29,11 @@ export function SettingsForms({ displayName, email, preview }: { displayName: st
           disabled={pending}
           onClick={() => {
             if (preview) return setMsg(previewNote);
-            if (!confirm("Delete all your saved scan results? This can't be undone.")) return;
+            if (!confirm("Delete results from the retired free scan? Your orders, submitted writing and current reports will stay in your account.")) return;
             start(async () => setMsg(await deleteScanHistory()));
           }}
         >
-          Delete scan history
+          Delete earlier free scan results
         </Button>
       </div>
     </Card>

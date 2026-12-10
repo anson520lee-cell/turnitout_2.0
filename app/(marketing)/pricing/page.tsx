@@ -43,7 +43,7 @@ export default function PricingPage() {
                 spaces and line breaks count once. You see the exact price before you pay, and you can pay just that one report by Alipay or BEP20 USDT (no top-up, no minimum) or use credits. A new report after you revise is a new order.
               </p>
               <p className="mt-3">
-                <span className="font-medium text-fg">Writing Refinement</span> is an optional add-on after a finished report: it rewrites each flagged sentence to bring the AI score down, re-checked by the same detector, with what still reads as AI rewritten again. A suggestion may change what a sentence says (numbers, names, quotations and citations are kept), and you choose which to use. It costs {rewritePricing.multiple} times the regular full-length report price and is charged only when suggestions are made. It does not change your report and does not guarantee any result in any checker.
+                <span className="font-medium text-fg">Writing Refinement</span> is an optional add-on after a finished report: it rewrites each flagged sentence to bring the AI score down, re-checked by the same detector, with what still reads as AI rewritten again. A suggestion may change what a sentence says (numbers, names, quotations and citations are kept), and you choose which to use. It costs {rewritePricing.multiple} times the regular full-length report price with credits reserved at the start and returned if no suggestions are delivered. It does not change your report and does not guarantee any result in any checker.
               </p>
               <table className="price-table mt-5">
                 <caption className="sr-only">Example report prices by length</caption>

@@ -61,7 +61,7 @@ export function ScreeningReport({
 }: {
   order: Order;
   file: OrderFile | null;
-  result: ScreeningResultRow;
+  result: Omit<ScreeningResultRow, "admin_notes" | "result_metadata">;
 }) {
   const wantsAi = order.service_type !== "similarity_screening";
   const wantsSim = order.service_type !== "ai_screening";

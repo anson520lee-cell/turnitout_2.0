@@ -49,7 +49,7 @@ export default async function AppPreviewOrder({ params, searchParams }: PageProp
         <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
           <Card strong className="p-5 sm:p-7">
             <h2 className="text-[15px] font-semibold">Order cancelled</h2>
-            <p className="mt-1 text-[13px] text-fg-muted">Nothing was charged and your text has been deleted. You can start a new one whenever you like.</p>
+            <p className="mt-1 text-[13px] text-fg-muted">Your order is closed. Billing shows any returned credits. You can request deletion of your submitted work through support.</p>
             <Link href="/preview/app/reports/new" className={buttonClasses("primary", "lg", "mt-5")}>
               Get a new report
             </Link>

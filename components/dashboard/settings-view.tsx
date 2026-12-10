@@ -19,7 +19,7 @@ export function SettingsView({ displayName, email, preview }: { displayName: str
             <li>{retentionSentence.source}</li>
             <li>{retentionSentence.reports}</li>
             <li>
-              To delete your account and all data, email{" "}
+              To delete an order, its writing or report, or your account and all its data, email{" "}
               <a className="text-accent underline" href={`mailto:${brand.supportEmail}`}>
                 {brand.supportEmail}
               </a>

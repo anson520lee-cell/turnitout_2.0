@@ -56,7 +56,7 @@ export function StatusControls({ orderId, type, status, cancelOnly = false }: { 
             variant={s === "cancelled" ? "danger" : "primary"}
             disabled={pending}
             onClick={() => {
-              if (s === "cancelled" && !confirm("Cancel this order? Refund any payment separately (Stripe, Alipay, PayMe or bank).")) return;
+              if (s === "cancelled" && !confirm("Cancel this order? Held credits for an unconfirmed payment will return to the account. Check any external payment separately.")) return;
               if (s === "completed" && !confirm("Release the result to the customer?")) return;
               run(() => updateOrderStatus(orderId, s), `Moved to ${statusMeta[s].label}.`);
             }}
