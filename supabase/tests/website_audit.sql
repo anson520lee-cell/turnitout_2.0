@@ -19,6 +19,7 @@ begin
   perform pg_temp.check_true(not has_table_privilege('anon','public.v_var1','select') and not has_table_privilege('authenticated','public.v_var1','select') and has_table_privilege('service_role','public.v_var1','select'),'experiment view grants');
   perform pg_temp.check_true(not has_column_privilege('authenticated','public.screening_results','admin_notes','select') and has_column_privilege('authenticated','public.screening_results','ai_indicator','select'),'customer-visible report columns');
   perform pg_temp.check_true(not has_function_privilege('authenticated','public.recover_unreceived_topup(uuid,uuid,uuid,text,boolean)','execute'),'financial RPC is service-only');
+  perform pg_temp.check_true(not has_function_privilege('authenticated','public.retention_job_health()','execute') and has_function_privilege('service_role','public.retention_job_health()','execute'),'maintenance counts are service-only');
   raise notice 'PASS role grants and report columns';
 
   for test_number in 1..4 loop
@@ -100,11 +101,14 @@ begin
   raise notice 'PASS credit purchase, report delivery, terminal lease and rewrite holds';
 
   update retention_private.policy_epoch set installed_at=now()-interval '10 days';
+  row_counted:=(public.retention_job_health()->>'unpaid')::int;
   other:=pg_temp.new_order(u);
   update public.orders set created_at=now()-interval '20 days' where id=other;
   oid:=pg_temp.new_order(u); update public.orders set created_at=now()-interval '8 days' where id=oid;
   insert into public.order_files(order_id,storage_path,file_name,mime_type,file_size,verified) values(oid,'synthetic/'||oid,'synthetic.pdf','application/pdf',10,true);
+  perform pg_temp.check_true((public.retention_job_health()->>'unpaid')::int=row_counted+1,'backlog counts only eligible orders');
   perform public.run_retention_batch();
+  perform pg_temp.check_true((public.retention_job_health()->>'files')::int>0,'pending file counted before storage confirms removal');
   perform pg_temp.check_true((select status='awaiting_payment' and source_text is not null from public.orders where id=other),'no retroactive cleanup');
   perform pg_temp.check_true((select status='cancelled' and source_deleted_at is null and source_cleanup_requested_at is not null and source_text is null from public.orders where id=oid),'file removal pending');
   select * into obj from public.claim_cleanup_objects(oid,10); perform public.ack_cleanup_object(obj.bucket,obj.object_path,obj.attempt,false);

@@ -153,6 +153,10 @@ try {
     completed_at: daysAgo(2),
   }).select("id").single());
   await request("/__scheduled?cron=0%2019%20%2A%20%2A%20%2A");
+  const maintenance = await read(admin.rpc("retention_job_health"));
+  assert.equal(maintenance.lastTrigger?.cron, "0 19 * * *");
+  assert.equal(maintenance.lastAttempt?.event, "retention_run");
+  assert.ok(maintenance.lastSuccess);
   const retained = await read(admin.from("orders").select("source_text,source_deleted_at").in("id", aged.map((row) => row.id)));
   assert.equal(retained.length, 175);
   assert.ok(retained.every((row) => row.source_text === source && row.source_deleted_at === null));
