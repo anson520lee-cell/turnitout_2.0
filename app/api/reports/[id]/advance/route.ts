@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { reportExpired } from "@/lib/orders/report-availability";
 import { getSessionUser } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { advanceAutoReport } from "@/lib/auto-report/run";
@@ -20,10 +21,11 @@ export async function POST(_request: NextRequest, ctx: RouteContext<"/api/report
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401, headers: noStore });
   if (!uuid.safeParse(id).success) return NextResponse.json({ error: "Not found." }, { status: 404, headers: noStore });
-  const { data: order } = await createAdminClient().from("orders").select("user_id").eq("id", id).maybeSingle<{ user_id: string }>();
+  const { data: order } = await createAdminClient().from("orders").select("user_id,completed_at,report_expired_at").eq("id", id).maybeSingle();
   if (!order || (order.user_id !== user.id && user.profile.role !== "admin")) {
     return NextResponse.json({ error: "Not found." }, { status: 404, headers: noStore });
   }
+  if (reportExpired(order)) return NextResponse.json({ error: "This report has expired." }, { status: 410, headers: noStore });
   const progress = await advanceAutoReport(id);
   if (progress.state !== "done") return NextResponse.json(progress, { headers: noStore });
   const report = await getAutoReport(id);

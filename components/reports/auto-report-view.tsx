@@ -173,7 +173,7 @@ export function AutoReportView({ title, finishedAt, result, rewrite, rewriteDemo
             }}
             className={buttonClasses("primary", "md", "print:hidden")}
           >
-            <Download className="size-4" /> Download PDF
+            <Download className="size-4" /> Print / Save PDF
           </button>
         </div>
 

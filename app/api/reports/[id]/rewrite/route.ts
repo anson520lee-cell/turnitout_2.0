@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { reportExpired } from "@/lib/orders/report-availability";
 import { getSessionUser } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { makeRewrite, type RewriteOutcome } from "@/lib/auto-report/rewrite-run";
@@ -8,9 +9,7 @@ import { uuid } from "@/lib/validation/schemas";
  * Makes the suggested rewrites (Writing Refinement, paid in credits) for a finished report, once; asking again returns
  * the saved ones without charging. Only the order's owner (or an admin) can call it; the order's owner pays.
  *
- * With `?stream=1` the answer is newline-delimited JSON, so the live rewrite can show each suggestion as soon as it is
- * written: `{"item": …}` lines as they come in, then one `{"rewrite": …}` or `{"error": …, "reason": …}` line. The
- * suggestions are still saved and charged for only once all are in, exactly as without it.
+ * With `?stream=1` the response sends the committed suggestions followed by the saved rewrite.
  */
 export const maxDuration = 120;
 
@@ -37,11 +36,12 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/reports
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401, headers: noStore });
   if (!uuid.safeParse(id).success) return NextResponse.json({ error: "Not found." }, { status: 404, headers: noStore });
-  const { data: order } = await createAdminClient().from("orders").select("user_id").eq("id", id).maybeSingle<{ user_id: string }>();
+  const { data: order } = await createAdminClient().from("orders").select("user_id,completed_at,report_expired_at").eq("id", id).maybeSingle();
   if (!order || (order.user_id !== user.id && user.profile.role !== "admin")) {
     return NextResponse.json({ error: "Not found." }, { status: 404, headers: noStore });
   }
-  const who = { userId: order.user_id, admin: user.profile.role === "admin" };
+  if (reportExpired(order)) return NextResponse.json({ error: "This report has expired." }, { status: 410, headers: noStore });
+  const who = { userId: user.id, admin: user.profile.role === "admin" };
 
   if (request.nextUrl.searchParams.get("stream") === "1") {
     const encoder = new TextEncoder();
@@ -51,7 +51,8 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/reports
         // Some browsers hold a streamed answer until about 1 KB has arrived: start with a blank line that long.
         controller.enqueue(encoder.encode(`${" ".repeat(1_100)}\n`));
         try {
-          const out = await makeRewrite(id, who, (item) => send({ item }));
+          const out = await makeRewrite(id, who);
+          if (out.ok) for (const item of out.rewrite.items) if (item.rewrite) send({ item });
           send(out.ok ? { rewrite: out.rewrite } : failure(out).body);
         } catch {
           send({ error: messages.unavailable, reason: "unavailable" });

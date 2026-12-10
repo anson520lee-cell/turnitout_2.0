@@ -12,6 +12,7 @@ import { trustsProxyHeaders } from "@/lib/network";
 import { writingModelEnabled, writingModelProvider } from "@/lib/writing-model";
 import { getModelSetting } from "@/lib/site-settings";
 import { localModelEnabled, workerStatus } from "@/lib/local-model/jobs";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDateTime } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Admin · Settings" };
@@ -33,12 +34,18 @@ const on = (label = "Configured") => <Badge tone="success">{label}</Badge>;
 const off = (label = "Not configured") => <Badge tone="warn">{label}</Badge>;
 const env = (name: string) => <code className="font-mono text-[12px] text-fg">{name}</code>;
 
+async function retentionHealth() {
+  const { data: lastRun } = await createAdminClient().from("audit_events").select("created_at,event").in("event", ["retention_run", "retention_retry"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  return { lastRun, healthy: lastRun?.event === "retention_run" && Date.now() - Date.parse(lastRun.created_at) < 36 * 3_600_000 };
+}
+
 export default async function AdminSettings() {
   await assertAdmin();
   const provider = getScreeningProvider();
   const modelProvider = writingModelProvider();
   const channels = notificationChannels();
   const [worker, model] = await Promise.all([workerStatus(), getModelSetting()]);
+  const { lastRun, healthy } = await retentionHealth();
   const rows: [string, React.ReactNode][] = [
     ["Brand", brand.name],
     ["Free reports / day", `${freeReport.dailyLimit} per account (${freeReport.timezone})`],
@@ -66,8 +73,8 @@ export default async function AdminSettings() {
     ["Screening provider", `${provider.id} · ${provider.manual ? "manual (human-in-the-loop)" : "automated"}`],
     ["Card payments (Stripe)", isStripeConfigured() ? on() : off("Not configured: card option hidden")],
     ["Dev payments", devPaymentsEnabled() ? <Badge tone="warn" key="d">Enabled</Badge> : "Off"],
-    ["Retention job", process.env.CRON_SECRET ? on("CRON_SECRET set") : off("CRON_SECRET missing: deletion job won't run")],
-    ["Source text kept", `${retention.sourceDocumentDays} days after completion`],
+    ["Retention job", healthy ? on("Last successful run " + formatDateTime(lastRun!.created_at)) : off(lastRun ? "Check worker · " + formatDateTime(lastRun.created_at) : "Awaiting first successful run")],
+    ["Source text kept", "Kept after completion unless removal is requested"],
     ["Unpaid orders", `Cancelled and text deleted after ${retention.unpaidOrderDays} days`],
     ["Reports kept", `${retention.reportDays} days after completion`],
     ["Report upload limit", `${uploads.maxBytes / 1024 / 1024} MB · PDF, DOCX`],

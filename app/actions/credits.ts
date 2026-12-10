@@ -112,7 +112,17 @@ const claimInput = z.object({
  * payment never turns up, and that account then waits for a manual check
  * every time. Anything that doesn't match yet waits for an admin.
  */
-export async function submitTopupClaim(usd: number, method: string, reference: string): Promise<{ ok: true; credited?: boolean } | Fail> {
+export async function prepareBep20Topup(usd: number): Promise<{ ok: true; id: string } | Fail> {
+  const user = await getSessionUser();
+  if (!user) return { ok: false, message: "Please sign in again." };
+  const problem = bep20TopupError(usd);
+  if (problem || !acceptsClaims(manualPayments[bep20.method])) return { ok: false, message: problem ?? "This method is unavailable." };
+  const { data, error } = await createAdminClient().rpc("prepare_bep20_quote", { p_user: user.id, p_usd: usd, p_credits: usdToCredits(usd) });
+  if (error || !data) return { ok: false, message: "Could not reserve this transfer. Check your pending top-ups before sending funds." };
+  return { ok: true, id: data };
+}
+
+export async function submitTopupClaim(usd: number, method: string, reference: string, quoteId?: string): Promise<{ ok: true; credited?: boolean } | Fail> {
   const user = await getSessionUser();
   if (!user) return { ok: false, message: "Please sign in again." };
   const parsed = claimInput.safeParse({ usd: Number(usd), method, reference });
@@ -126,6 +136,16 @@ export async function submitTopupClaim(usd: number, method: string, reference: s
   if (!acceptsClaims(cfg)) return { ok: false, message: "That payment method isn't available right now." };
   const problem = v.method === bep20.method ? bep20TopupError(v.usd) : amountProblem(v.usd, isCryptoMethod(v.method));
   if (problem) return { ok: false, message: problem };
+  if (v.method === bep20.method) {
+    const prepared = quoteId ? { ok: true as const, id: quoteId } : await prepareBep20Topup(v.usd);
+    if (!prepared.ok) return prepared;
+    const { data, error } = await createAdminClient().rpc("submit_bep20_topup", { p_user: user.id, p_quote: prepared.id, p_hash: v.reference });
+    if (error?.code === "23505") return { ok: false, message: DUPLICATE_REFERENCE };
+    if (error || !data) return { ok: false, message: "Could not record the transfer. Keep the transaction hash and check its status before retrying." };
+    notifyOwner("payment_submitted", { topup: shortId(data), method: cfg.label, transaction: v.reference, email: user.email, check: appUrl() + "/admin" });
+    revalidatePath("/billing");
+    return { ok: true };
+  }
   if (await tooManyOpen(user.id)) {
     return { ok: false, message: `You already have ${MAX_OPEN_TOPUPS} top-ups waiting to be confirmed. Please wait for those first.` };
   }
@@ -134,6 +154,15 @@ export async function submitTopupClaim(usd: number, method: string, reference: s
   // to pay an order): that would let one transfer be confirmed, and credited, twice.
   if (await referenceTaken(v.method, v.reference)) return { ok: false, message: DUPLICATE_REFERENCE };
   const db = createAdminClient();
+  if (v.method === "alipay") {
+    const { data, error } = await db.rpc("submit_alipay_topup", { p_user: user.id, p_usd: v.usd, p_credits: usdToCredits(v.usd), p_ref: v.reference });
+    if (error?.code === "23505") return { ok: false, message: DUPLICATE_REFERENCE };
+    if (error || !data) return { ok: false, message: "Could not record this top-up. Check your billing history before retrying." };
+    notifyOwner("payment_submitted", { topup: shortId(data.id), method: cfg.label, amount: manualAmountText(v.method, v.usd), credits: usdToCredits(v.usd), transaction: v.reference, email: user.email, check: appUrl() + "/admin" });
+    if (data.credited) notifyCustomer(user.id, "credits_added", { credits: usdToCredits(v.usd), amount: formatUSD(v.usd), method: cfg.label });
+    revalidatePath("/billing");
+    return { ok: true, credited: data.credited };
+  }
   const { data: row, error } = await db
     .from("credit_topups")
     .insert({
@@ -193,7 +222,6 @@ export async function submitTopupClaim(usd: number, method: string, reference: s
     method: cfg.label,
     amount: manualAmountText(v.method, v.usd),
     credits: usdToCredits(v.usd),
-    ...(v.method === bep20.method ? { transaction: v.reference, check: appUrl() + "/admin" } : {}),
     email: user.email,
   });
   revalidatePath("/billing");

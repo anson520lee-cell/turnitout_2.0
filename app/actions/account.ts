@@ -28,10 +28,10 @@ export async function deleteScanHistory(): Promise<{ ok: boolean; message: strin
   const user = await getSessionUser();
   if (!user) return { ok: false, message: "Please sign in again." };
   const supabase = await createClient();
-  const { error } = await supabase.from("scan_results").delete().eq("user_id", user.id);
+  const { count, error } = await supabase.from("scan_results").delete({ count: "exact" }).eq("user_id", user.id);
   if (error) return { ok: false, message: "Couldn't delete scan history." };
   revalidatePath("/dashboard");
-  return { ok: true, message: "Scan history deleted." };
+  return { ok: true, message: count ? `${count} earlier scan result${count === 1 ? "" : "s"} deleted.` : "You have no earlier scan results to delete." };
 }
 
 /**

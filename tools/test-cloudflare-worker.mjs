@@ -8,7 +8,7 @@ import { createClient } from "@supabase/supabase-js";
 process.loadEnvFile(".dev.vars");
 const origin = "http://127.0.0.1:8791";
 const dbOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL;
-assert.equal(dbOrigin, "http://127.0.0.1:54321");
+assert.equal(dbOrigin, "http://127.0.0.1:" + (process.env.TURNITOUT_TEST_SUPABASE_PORT ?? "54321"));
 const admin = createClient(dbOrigin, process.env.SUPABASE_SERVICE_ROLE_KEY, {auth:{persistSession:false,autoRefreshToken:false}});
 const marker = randomUUID().slice(0, 8);
 let modelRequests = 0;
@@ -126,7 +126,7 @@ try {
   const history=(await request("/orders",{user:owner})).value;
   assert.match(history,new RegExp("synthetic long report "+marker));
   const report=(await request("/orders/"+order.id,{user:owner})).value;
-  assert.match(report,/Download PDF/i);
+  assert.match(report,/Print \/ Save PDF/i);
   assert.match(report,/ordinary paper notebook/i);
   console.log("PASS order history and completed report with PDF control");
 
@@ -153,13 +153,13 @@ try {
     completed_at: daysAgo(2),
   }).select("id").single());
   await request("/__scheduled?cron=0%2019%20%2A%20%2A%20%2A");
-  const cleared = await read(admin.from("orders").select("source_text,source_deleted_at").in("id", aged.map((row) => row.id)));
-  assert.equal(cleared.length, 175);
-  assert.ok(cleared.every((row) => row.source_text === null && row.source_deleted_at));
+  const retained = await read(admin.from("orders").select("source_text,source_deleted_at").in("id", aged.map((row) => row.id)));
+  assert.equal(retained.length, 175);
+  assert.ok(retained.every((row) => row.source_text === source && row.source_deleted_at === null));
   const preserved = await read(admin.from("orders").select("source_text,source_deleted_at").eq("id", recent.id).single());
   assert.equal(preserved.source_text, source);
   assert.equal(preserved.source_deleted_at, null);
-  console.log("PASS Cloudflare Cron Trigger cleared all 175 eligible synthetic sources and kept the recent source");
+  console.log("PASS Cloudflare Cron Trigger kept 175 older original manuscripts and the recent control");
 } finally {
   model.close();
   await once(model,"close");

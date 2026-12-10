@@ -74,6 +74,8 @@ export const statusMeta: Record<
 // Reports are made automatically: no queue and no review before release.
 const screeningFlow: OrderStatus[] = ["awaiting_payment", "paid", "screening", "completed"];
 
+const manualScreeningFlow: OrderStatus[] = ["awaiting_payment", "paid", "queued", "screening", "report_ready", "completed"];
+
 const refinementFlow: OrderStatus[] = [
   "awaiting_payment",
   "paid",
@@ -87,8 +89,9 @@ export function isScreening(type: ServiceType): boolean {
   return type !== "refinement";
 }
 
-export function flowFor(type: ServiceType): OrderStatus[] {
-  return isScreening(type) ? screeningFlow : refinementFlow;
+export function flowFor(type: ServiceType, manual = false): OrderStatus[] {
+  if (!isScreening(type)) return refinementFlow;
+  return manual ? manualScreeningFlow : screeningFlow;
 }
 
 /**
@@ -99,6 +102,11 @@ export function flowFor(type: ServiceType): OrderStatus[] {
  */
 export function nextStatuses(type: ServiceType, current: OrderStatus): OrderStatus[] {
   if (current === "completed" || current === "cancelled") return [];
+  if (isScreening(type)) {
+    if (current === "queued") return ["screening", "cancelled"];
+    if (current === "screening") return ["report_ready", "completed", "cancelled"];
+    if (current === "report_ready") return ["completed", "cancelled"];
+  }
   const flow = flowFor(type);
   const idx = flow.indexOf(current);
   const next: OrderStatus[] = [];

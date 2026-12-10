@@ -47,13 +47,8 @@ export const uploads = {
 
 export const retention = {
   /**
-   * Source documents for completed/cancelled orders are deleted this many days
-   * after completion by /api/cron/retention (see README > Retention).
-   */
-  sourceDocumentDays: 14,
-  /**
    * Unpaid orders with no reported payment are cancelled after this many
-   * days, and their pasted text and uploads deleted at once.
+   * days. Their text is cleared and uploaded files are queued for removal.
    */
   unpaidOrderDays: 7,
   /** Reports are kept this long so the user can re-download them. */

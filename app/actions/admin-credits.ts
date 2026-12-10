@@ -13,7 +13,6 @@ import { checkBep20Receipt } from "@/lib/payments/bep20";
 import { formatUSD } from "@/config/pricing";
 import { uuid } from "@/lib/validation/schemas";
 import { shortId } from "@/lib/utils";
-import { FAKE_CLAIM_EVENT } from "@/lib/payments/pay-first";
 
 type Result = { ok: true } | { ok: false; message: string };
 
@@ -138,21 +137,11 @@ export async function markTopupFake(topupId: string, note: string): Promise<Resu
   if (!top) return { ok: false, message: "Top-up not found." };
   if (!isUnchecked(top)) return { ok: false, message: "This top-up has already been checked." };
   const db = createAdminClient();
-  const { data: claimed } = await db
-    .from("credit_topups")
-    .update({ status: "rejected", reviewed_by: admin.id, admin_note: note.trim().slice(0, 500) || "Payment not found" })
-    .eq("id", top.id)
-    .eq("status", "confirmed")
-    .is("reviewed_by", null)
-    .select("id");
-  if (!claimed?.length) return { ok: false, message: "This top-up has already been checked." };
-
-  const { data: acct } = await db.from("credit_accounts").select("balance").eq("user_id", top.user_id).maybeSingle<{ balance: number }>();
-  const takeBack = Math.min(top.amount, acct?.balance ?? 0);
-  if (takeBack > 0) {
-    await db.rpc("credit_adjust", { p_user: top.user_id, p_delta: -takeBack, p_note: `Top-up ${shortId(top.id)} payment not found` });
-  }
-  await audit(FAKE_CLAIM_EVENT, { actorId: admin.id, detail: { topup: top.id, method: top.method, customer: top.user_id, credits: top.amount, takenBack: takeBack } });
+  const { data: recovery, error } = await db.rpc("recover_unreceived_topup", {
+    p_topup: top.id, p_admin: admin.id, p_request: crypto.randomUUID(), p_note: note.trim() || "Payment not found", p_retry: false,
+  });
+  if (error || !recovery) return { ok: false, message: "Could not record this recovery. Refresh and check the top-up." };
+  const takeBack = recovery.taken;
   notifyOwner("payment_rejected", {
     topup: shortId(top.id),
     method: paymentMethodLabel(top.method),
@@ -163,6 +152,14 @@ export async function markTopupFake(topupId: string, note: string): Promise<Resu
   });
   refresh();
   return { ok: true };
+}
+
+export async function retryTopupRecovery(topupId: string, requestId: string) {
+  const admin = await assertAdmin();
+  if (!uuid.safeParse(topupId).success || !uuid.safeParse(requestId).success) throw new Error("Invalid recovery request");
+  const { error } = await createAdminClient().rpc("recover_unreceived_topup", { p_topup: topupId, p_admin: admin.id, p_request: requestId, p_note: null, p_retry: true });
+  if (error) throw new Error("Could not retry recovery");
+  refresh();
 }
 
 const adjustInput = z.object({

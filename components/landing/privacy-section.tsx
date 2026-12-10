@@ -8,7 +8,7 @@ const items = [
   { icon: KeyRound, title: "Short-lived links", body: "Files open through signed links that expire after 60 seconds." },
   { icon: UserCheck, title: "Strict access", body: "Only you and authorised staff can reach your files, enforced in the database itself." },
   { icon: FileX2, title: "No paper database", body: "Your text is never sent to Turnitin or added to any paper repository, so it can't match against you later." },
-  { icon: Timer, title: "Scheduled deletion", body: retentionSentence.source },
+  { icon: Timer, title: "Submitted work", body: retentionSentence.source },
   { icon: ScrollText, title: "Audit trail", body: "Every status change and file access is recorded against the order." },
 ];
 

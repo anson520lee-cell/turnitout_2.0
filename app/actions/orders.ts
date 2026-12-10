@@ -21,6 +21,7 @@ import { docxWordCount, extensionOk, safeFileName, sniff } from "@/lib/storage/f
 import { autoTitle } from "@/lib/orders/limits";
 import { countWords, appUrl, shortId } from "@/lib/utils";
 import { audit } from "@/lib/audit";
+import { drainCleanupObjects } from "@/lib/storage/cleanup";
 import { consumeFreeReport, refundFreeReport } from "@/lib/free-report";
 import { notifyOwner } from "@/lib/notify";
 import { devPaymentsEnabled, isStripeConfigured, isSupabaseConfigured } from "@/lib/env";
@@ -29,7 +30,9 @@ import { markOrderPaid } from "@/lib/payments/fulfil";
 import { repriceUnpaid } from "@/lib/orders/reprice";
 import { referenceTaken } from "@/lib/payments/reference-check";
 import { payFirstFor } from "@/lib/payments/pay-first";
-import { heldNote, releaseHeldCredits, returnNote } from "@/lib/orders/held-credits";
+import { chunkText } from "@/lib/chunking";
+import { PIECE_SIZE } from "@/lib/auto-report/stitch";
+import { heldNote } from "@/lib/orders/held-credits";
 import type { Order } from "@/types/domain";
 
 type Fail = { ok: false; message: string };
@@ -213,8 +216,12 @@ export async function createFreeReportOrder(input: unknown): Promise<{ ok: true;
     currency,
   });
   if (!res.ok || !res.newlyPaid) {
+    // A lost response may follow a committed payment. Read back before releasing the allowance.
+    const actual = await ownOrder(order.id, user.id);
+    if (actual && ["paid", "queued", "screening", "completed"].includes(actual.status)) return { ok: true, orderId: order.id };
+    if (!actual) return { ok: false, message: "Please check your order history before retrying." };
     await refundFreeReport(order.id);
-    await db.from("orders").delete().eq("id", order.id);
+    await db.rpc("cancel_unpaid_for_cleanup", { p_order: order.id, p_actor: user.id });
     return { ok: false, message: "We couldn't start your free report. Your allowance was not used; please try again." };
   }
   await audit("order_created", { actorId: user.id, orderId: order.id, detail: { service: reportService, words, chars, source: "paste", free: true } });
@@ -266,17 +273,21 @@ export async function createScreeningOrder(input: unknown): Promise<
     .from(uploads.documentsBucket)
     .createSignedUploadUrl(path);
   if (upErr || !signed) {
-    await db.from("orders").delete().eq("id", order.id);
+    await db.rpc("cancel_unpaid_for_cleanup", { p_order: order.id, p_actor: user.id });
     return { ok: false, message: "We couldn't prepare the upload. Please try again." };
   }
 
-  await db.from("order_files").insert({
+  const { error: fileError } = await db.from("order_files").insert({
     order_id: order.id,
     storage_path: path,
     file_name: safeFileName(v.fileName),
     mime_type: v.mimeType,
     file_size: v.fileSize,
   });
+  if (fileError) {
+    await db.rpc("cancel_unpaid_for_cleanup", { p_order: order.id, p_actor: user.id });
+    return { ok: false, message: "Could not register the upload. Please try again." };
+  }
   await audit("order_created", { actorId: user.id, orderId: order.id, detail: { service: v.serviceType } });
   return { ok: true, orderId: order.id, uploadUrl: signed.signedUrl };
 }
@@ -306,18 +317,16 @@ export async function confirmUpload(orderId: string): Promise<{ ok: true } | Fai
   const kind = sniff(buf.subarray(0, 8));
   const expected = file.mime_type === "application/pdf" ? "pdf" : "docx";
   if (buf.length > uploads.maxBytes || kind !== expected) {
-    await db.storage.from(uploads.documentsBucket).remove([file.storage_path]);
-    await db.from("orders").update({ status: "cancelled", cancelled_at: new Date().toISOString() }).eq("id", order.id);
+    await db.rpc("cancel_unpaid_for_cleanup", { p_order: order.id, p_actor: user.id });
+    await drainCleanupObjects(order.id).catch(() => undefined);
     return { ok: false, message: "That file doesn't look like a valid PDF or DOCX. Please export it again and retry." };
   }
 
   const words = kind === "docx" ? await docxWordCount(buf) : null;
-  await db
-    .from("order_files")
-    .update({ file_size: buf.length, verified: true })
-    .eq("id", file.id);
-  await db.from("orders").update({ word_count: words, updated_at: new Date().toISOString() }).eq("id", order.id);
-  return { ok: true };
+  const { data: verified, error: saveError } = await db.rpc("confirm_source_upload", {
+    p_order: order.id, p_user: user.id, p_file: file.id, p_bytes: buf.length, p_words: words,
+  });
+  return !saveError && verified ? { ok: true } : { ok: false, message: "Could not verify the upload. Refresh to check the order." };
 }
 
 /**
@@ -345,42 +354,16 @@ export async function payOrderWithCredits(orderId: string): Promise<{ ok: true }
 
   const db = createAdminClient();
   const credits = toCredits(order.price);
-  const { data: tx, error } = await db.rpc("credit_spend", {
-    p_user: user.id,
-    p_amount: credits,
-    p_order: order.id,
-    p_note: `Order ${shortId(order.id)}`,
+  const { data: status, error } = await db.rpc("buy_order_with_credits", {
+    p_user: user.id, p_order: order.id, p_price: order.price, p_size: PIECE_SIZE,
+    p_pieces: order.source_text ? chunkText(order.source_text, PIECE_SIZE).length : 0,
   });
-  if (error) return { ok: false, message: "We couldn't use your credits. Please try again." };
-  if (!tx) {
-    const { data: acct } = await db.from("credit_accounts").select("balance").eq("user_id", user.id).maybeSingle<{ balance: number }>();
-    const have = acct?.balance ?? 0;
-    return {
-      ok: false,
-      message: `Not enough credits: this order needs ${credits.toLocaleString("en-US")} and you have ${have.toLocaleString("en-US")}. Top up on the Billing & Credits page.`,
-    };
-  }
-
-  const res = await markOrderPaid({
-    orderId: order.id,
-    provider: "credits",
-    providerPaymentId: String(tx),
-    amount: order.price,
-    currency: order.currency,
-  });
-  if (!res.ok || !res.newlyPaid) {
-    // Nothing was bought: undo the payment record and give the credits back.
-    await db.from("payments").delete().eq("provider", "credits").eq("provider_payment_id", String(tx));
-    await db.rpc("credit_add", {
-      p_user: user.id,
-      p_amount: credits,
-      p_kind: "refund",
-      p_order: order.id,
-      p_topup: null,
-      p_note: `Refund: order ${shortId(order.id)} could not be paid`,
-    });
-    revalidatePath(`/orders/${order.id}`);
-    return { ok: false, message: res.ok ? "This order has already been paid or closed. Your credits were returned." : "We couldn't complete the payment. Your credits were returned; please try again." };
+  if (error || status !== "paid") {
+    if (status === "insufficient") {
+      const have = await balanceOf(user.id);
+      return { ok: false, message: `This order needs ${credits} credits. Your available balance is ${have}.` };
+    }
+    return { ok: false, message: "The order or payment status changed. Refresh to check it before paying." };
   }
 
   notifyOwner("payment_confirmed", {
@@ -544,74 +527,14 @@ export async function submitPaymentClaim(orderId: string, method: string, refere
     revalidatePath("/billing");
     return { ok: true, started: false };
   }
-  if (use > 0) {
-    const { data: tx } = await db.rpc("credit_spend", {
-      p_user: user.id,
-      p_amount: use,
-      p_order: order.id,
-      p_note: heldNote(order.id, manualPayments[v.method].label),
-    });
-    if (!tx) return { ok: false, message: "Your credit balance has changed. Close this window to see the new amount." };
-  }
-  // Exactly what this request took: another request's credits on the same order are not this one's to return.
-  const giveBack = async () => {
-    if (use > 0) {
-      await db.rpc("credit_add", {
-        p_user: user.id,
-        p_amount: use,
-        p_kind: "refund",
-        p_order: order.id,
-        p_topup: null,
-        p_note: returnNote(order.id, "payment not recorded"),
-      });
-    }
-  };
-  const { data: claim, error } = await db
-    .from("payment_claims")
-    .insert({
-      order_id: order.id,
-      user_id: user.id,
-      method: v.method,
-      payer_reference: v.reference,
-      // Always the server-side amount, never one from the browser: the part of the price not paid with credits.
-      amount: (price - use) * 100,
-    })
-    .select("id")
-    .single();
-  if (error || !claim) {
-    await giveBack();
-    if (error?.code === "23505") {
-      // payment_claims_reference (migration 0021): the same number arrived twice at once.
-      if (error.message?.includes("reference")) return { ok: false, message: DUPLICATE_REFERENCE };
-      // payment_claims_one_pending: a double submit on this order.
-      return { ok: false, message: "You've already reported a payment for this order. We're confirming it now." };
-    }
-    return { ok: false, message: "We couldn't record your payment details. Please try again." };
-  }
-
-  // Start the report now; the admin checks the payment later.
-  let started = false;
-  if (payFirst === "now") {
-    const res = await markOrderPaid({
-      orderId: order.id,
-      provider: v.method,
-      providerPaymentId: claim.id,
-      amount: order.price,
-      currency: order.currency,
-    });
-    if (res.ok && !res.newlyPaid && !res.duplicate) {
-      // The order was paid or closed another way a moment ago: this claim pays for nothing.
-      await db.from("payments").delete().eq("provider", v.method).eq("provider_payment_id", claim.id);
-      await db.from("payment_claims").update({ status: "rejected", admin_note: "Order was already paid or closed" }).eq("id", claim.id);
-      await releaseHeldCredits(order.id, user.id, "was already paid or closed");
-      revalidatePath(`/orders/${order.id}`);
-      return { ok: false, message: "This order has just been paid or closed, so this payment wasn't used. If you paid by Alipay, contact support for a refund." };
-    }
-    // If marking it paid failed, the claim simply waits for the admin like before.
-    started = res.ok && Boolean(res.newlyPaid);
-  }
-
-  await audit("payment_claim_submitted", { actorId: user.id, orderId: order.id, detail: { claim: claim.id, method: v.method, creditsUsed: use, started } });
+  const { data: claim, error } = await db.rpc("submit_alipay_order", {
+    p_user: user.id, p_order: order.id, p_use: use, p_price: order.price, p_ref: v.reference,
+    p_size: PIECE_SIZE, p_pieces: order.source_text ? chunkText(order.source_text, PIECE_SIZE).length : 0,
+  });
+  if (error?.code === "23505") return { ok: false, message: DUPLICATE_REFERENCE };
+  if (claim?.state === "blocked") return { ok: false, message: BLOCKED_MESSAGE };
+  if (error || claim?.state !== "started") return { ok: false, message: "The order or account balance changed. Refresh the order before retrying." };
+  const started = true;
   notifyOwner("payment_submitted", {
     status: started ? "Report already started. Check this payment when you have time." : "Waiting for you: nothing starts until you confirm.",
     order: shortId(order.id),
@@ -656,22 +579,10 @@ export async function cancelUnpaidOrder(orderId: string): Promise<{ ok: true } |
     return { ok: false, message: "You've reported a payment for this order, so it can't be cancelled here. Please contact support." };
   }
   const db = createAdminClient();
-  const { data: files } = await db.from("order_files").select("storage_path").eq("order_id", order.id);
-  const now = new Date().toISOString();
-  // Only an order that is still unpaid can be cancelled: if it was paid a moment ago (another tab, a slow click) it
-  // must keep its text and carry on, not be cancelled and wiped.
-  const { data: closed } = await db
-    .from("orders")
-    .update({ status: "cancelled", cancelled_at: now, source_deleted_at: files?.length ? now : null, source_text: null })
-    .eq("id", order.id)
-    .eq("status", "awaiting_payment")
-    .select("id");
-  if (!closed?.length) {
-    revalidatePath(`/orders/${order.id}`);
-    return { ok: false, message: "This order has just been paid or closed, so it can't be cancelled." };
-  }
-  if (files?.length) await db.storage.from(uploads.documentsBucket).remove(files.map((f) => f.storage_path));
-  await audit("order_cancelled_by_user", { actorId: user.id, orderId: order.id });
+  const { data: closed, error } = await db.rpc("cancel_unpaid_for_cleanup", { p_order: order.id, p_actor: user.id });
+  if (error || !closed) return { ok: false, message: "The order has changed or a payment is being checked. Refresh to see its status." };
+  // Cancellation is committed. Any storage failure stays in the durable queue for another run.
+  await drainCleanupObjects(order.id).catch(() => undefined);
   revalidatePath("/orders");
   revalidatePath(`/orders/${order.id}`);
   return { ok: true };

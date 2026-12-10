@@ -31,7 +31,11 @@ export interface Order {
   completed_at: string | null;
   cancelled_at: string | null;
   source_deleted_at: string | null;
+  source_cleanup_requested_at?: string | null;
+  report_expired_at?: string | null;
 }
+
+export type OrderSummary = Pick<Order, "id" | "title" | "service_type" | "price" | "status" | "created_at">;
 
 export interface AdminChecklist {
   /** Screening run with repository storage disabled ("no repository"). */

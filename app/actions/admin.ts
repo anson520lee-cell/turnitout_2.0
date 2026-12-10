@@ -9,7 +9,6 @@ import { audit } from "@/lib/audit";
 import { canTransition, isScreening, type OrderStatus, ORDER_STATUSES } from "@/lib/orders/status";
 import { claimReviewInput, screeningResultInput, uuid } from "@/lib/validation/schemas";
 import { safeFileName, sniff } from "@/lib/storage/files";
-import { markOrderPaid } from "@/lib/payments/fulfil";
 import { enqueueRefinementDraft } from "@/lib/local-model/jobs";
 import { notifyOwner } from "@/lib/notify";
 import { uploads } from "@/config/app";
@@ -21,8 +20,7 @@ import { checkBep20Receipt } from "@/lib/payments/bep20";
 import { manualPayments, orderAmountText } from "@/config/payments";
 import { serviceLabels } from "@/config/services";
 import { shortId } from "@/lib/utils";
-import { creditsHeldFor, releaseHeldCredits } from "@/lib/orders/held-credits";
-import { FAKE_CLAIM_EVENT, startedOnClaim } from "@/lib/payments/pay-first";
+import { startedOnClaim } from "@/lib/payments/pay-first";
 import type { AdminChecklist, Order, PaymentClaim } from "@/types/domain";
 
 type Result = { ok: true } | { ok: false; message: string };
@@ -77,199 +75,31 @@ async function notifyRejected(claim: PaymentClaim): Promise<Result> {
   return { ok: true };
 }
 
-async function reviewBep20(claim: PaymentClaim, admin: string, note: string | undefined, accepted: boolean, order?: Order): Promise<Result> {
-  const pieces = accepted && order?.source_text ? chunkText(order.source_text, PIECE_SIZE).length : 0;
-  const db = createAdminClient();
-  const { data, error } = await db.rpc("review_bep20_order_claim", {
-    p_claim: claim.id, p_admin: admin, p_accept: accepted, p_note: note || null,
-    p_amount: claim.amount, p_piece_size: PIECE_SIZE, p_pieces: pieces,
-  });
-  if (error || data === null) return { ok: false, message: "The review could not be saved. Refresh the order and check its price and payment status before retrying." };
-  if (data === -1) return { ok: false, message: "This claim has already been reviewed." };
-  return { ok: true };
-}
-
-/**
- * The admin has found the customer's Alipay / PayMe / bank payment. Claims the
- * review first (pending → confirmed, conditionally, so two admins can't both
- * confirm), then records the payment through the same markOrderPaid path as
- * Stripe. If that fails, the claim goes back to pending.
- */
-export async function confirmPaymentClaim(input: unknown): Promise<Result> {
+async function reviewPayment(input: unknown, accepted: boolean): Promise<Result> {
   const admin = await assertAdmin();
   const parsed = claimReviewInput.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid request." };
   const claim = await loadClaim(parsed.data.claimId);
-  if (!claim) return { ok: false, message: "Payment claim not found." };
-  if (claim.status !== "pending") return { ok: false, message: "This claim has already been reviewed." };
+  if (!claim || claim.status !== "pending") return { ok: false, message: "This claim has already been reviewed or is unavailable." };
   const order = await loadOrder(claim.order_id);
   if (!order) return { ok: false, message: "Order not found." };
-  if (claim.method === bep20.method) {
+  const chain = claim.method === bep20.method;
+  if (chain && accepted) {
     const issue = await checkBep20Receipt(claim.payer_reference, priceUsd(claim.amount), parsed.data.payerMatched === true);
     if (issue) return { ok: false, message: issue };
-    if (order.status !== "awaiting_payment") {
-      return { ok: false, message: "This order has already closed. Check for a second payment and arrange a refund if necessary." };
-    }
-    const review = await reviewBep20(claim, admin.id, parsed.data.note, true, order);
-    return review.ok ? notifyConfirmed(order, claim) : review;
   }
-  if (order.status !== "awaiting_payment" && (await startedOnClaim(claim))) {
-    // The report already started on this claim: the money was found, so only the claim is closed.
-    const db = createAdminClient();
-    const { data: taken } = await db
-      .from("payment_claims")
-      .update({ status: "confirmed", reviewed_by: admin.id, reviewed_at: new Date().toISOString(), admin_note: parsed.data.note || null })
-      .eq("id", claim.id)
-      .eq("status", "pending")
-      .select("id");
-    if (!taken?.length) return { ok: false, message: "This claim has already been reviewed." };
-    let refunded = 0;
-    if (order.status === "cancelled") {
-      // The report failed before this check, so only the credits used first were refunded then: the Alipay part is now.
-      refunded = Math.round(claim.amount / 100);
-      await db.rpc("credit_add", {
-        p_user: order.user_id,
-        p_amount: refunded,
-        p_kind: "refund",
-        p_order: order.id,
-        p_topup: null,
-        p_note: `Refund: report ${shortId(order.id)} could not be completed (Alipay part)`,
-      });
-    }
-    await audit("payment_claim_confirmed", { actorId: admin.id, orderId: order.id, detail: { claim: claim.id, method: claim.method, checkedAfterStart: true, refunded } });
-    refresh(order.id);
-    return { ok: true };
-  }
-  if (order.status !== "awaiting_payment") {
-    return {
-      ok: false,
-      message: `This order is ${order.status.replace(/_/g, " ")}, not awaiting payment. Reject the claim instead and refund the customer if they paid twice.`,
-    };
-  }
-  // Credits the customer already had were taken when they sent the claim; the claim covers the rest.
-  const held = await creditsHeldFor(order.id);
-  if (claim.amount + held * 100 !== order.price) {
-    return { ok: false, message: `The claim is for ${orderAmountText(claim.method, claim.amount)}${held ? ` plus ${held} credits` : ""} but the order costs ${orderAmountText(claim.method, order.price)}. Reject it and ask the customer to resubmit.` };
-  }
-
-  const db = createAdminClient();
-  const now = new Date().toISOString();
-  const { data: taken } = await db
-    .from("payment_claims")
-    .update({ status: "confirmed", reviewed_by: admin.id, reviewed_at: now, admin_note: parsed.data.note || null })
-    .eq("id", claim.id)
-    .eq("status", "pending")
-    .select("id");
-  if (!taken?.length) return { ok: false, message: "This claim has already been reviewed." };
-
-  const res = await markOrderPaid({
-    orderId: order.id,
-    provider: claim.method,
-    providerPaymentId: claim.id,
-    amount: order.price,
-    currency: order.currency,
+  const { data, error } = await createAdminClient().rpc(chain ? "review_bep20_order_claim" : "review_manual_order_claim", {
+    p_claim: claim.id, p_admin: admin.id, p_accept: accepted, p_note: parsed.data.note || null,
+    p_amount: claim.amount, p_piece_size: PIECE_SIZE, p_pieces: accepted && order.source_text ? chunkText(order.source_text, PIECE_SIZE).length : 0,
   });
-  if (!res.ok) {
-    await db
-      .from("payment_claims")
-      .update({ status: "pending", reviewed_by: null, reviewed_at: null, admin_note: null })
-      .eq("id", claim.id);
-    return { ok: false, message: `Couldn't mark the order paid (${res.reason ?? "unknown error"}). The claim is still pending.` };
-  }
-  if (!res.newlyPaid) {
-    // The order was paid another way (a card payment) between the check above
-    // and now. Undo this claim's payment record and reject it, so it isn't
-    // counted as a second payment the business kept.
-    await db.from("payments").delete().eq("provider", claim.method).eq("provider_payment_id", claim.id);
-    await db
-      .from("payment_claims")
-      .update({ status: "rejected", admin_note: "Order was already paid by another method" })
-      .eq("id", claim.id);
-    await releaseHeldCredits(order.id, order.user_id, "was paid another way");
-    await audit("payment_claim_rejected", { actorId: admin.id, orderId: order.id, detail: { claim: claim.id, reason: "already_paid" } });
-    refresh(order.id);
-    const label = manualPayments[claim.method]?.label ?? claim.method;
-    return {
-      ok: false,
-      message: `The order was paid by another method while you were confirming, so this claim was rejected. If the customer also paid by ${label}, refund that payment.`,
-    };
-  }
-
-  await audit("payment_claim_confirmed", { actorId: admin.id, orderId: order.id, detail: { claim: claim.id, method: claim.method } });
-  return notifyConfirmed(order, claim);
+  if (error || data === null) return { ok: false, message: "Could not save this review. Check the amount, receipt and current order status." };
+  if (data === -1) return { ok: false, message: "This claim has already been reviewed." };
+  if (accepted && data === -2) { refresh(order.id); return { ok: true }; }
+  return accepted ? notifyConfirmed(order, claim) : notifyRejected(claim);
 }
 
-/**
- * The payment couldn't be found or doesn't match. The order stays
- * awaiting_payment and the customer can submit a new claim. The optional
- * note is shown to the customer.
- */
-export async function rejectPaymentClaim(input: unknown): Promise<Result> {
-  const admin = await assertAdmin();
-  const parsed = claimReviewInput.safeParse(input);
-  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid request." };
-  const claim = await loadClaim(parsed.data.claimId);
-  if (!claim) return { ok: false, message: "Payment claim not found." };
-  if (claim.status !== "pending") return { ok: false, message: "This claim has already been reviewed." };
-  if (claim.method === bep20.method) {
-    const review = await reviewBep20(claim, admin.id, parsed.data.note, false);
-    return review.ok ? notifyRejected(claim) : review;
-  }
-  if (await startedOnClaim(claim)) return markClaimFake(admin.id, claim, parsed.data.note);
-
-  const db = createAdminClient();
-  const { data: done } = await db
-    .from("payment_claims")
-    .update({
-      status: "rejected",
-      reviewed_by: admin.id,
-      reviewed_at: new Date().toISOString(),
-      admin_note: parsed.data.note || null,
-    })
-    .eq("id", claim.id)
-    .eq("status", "pending")
-    .select("id");
-  if (!done?.length) return { ok: false, message: "This claim has already been reviewed." };
-  // Any credits taken from the customer's balance for this order go back to them.
-  const returned = await releaseHeldCredits(claim.order_id, claim.user_id, manualPayments[claim.method].label + " payment not confirmed");
-
-  await audit("payment_claim_rejected", { actorId: admin.id, orderId: claim.order_id, detail: { claim: claim.id, method: claim.method, creditsReturned: returned } });
-  return notifyRejected(claim);
-}
-
-/**
- * The report already started on this claim and the money never arrived: the
- * number was fake or wrong. The report is not taken back (it cost only the AI
- * run), the payment record is removed so it isn't counted as revenue, the
- * credits used first stay spent (they paid for part of a report that was made),
- * and the account can't pay orders by Alipay any more.
- */
-async function markClaimFake(adminId: string, claim: PaymentClaim, note: string): Promise<Result> {
-  const db = createAdminClient();
-  const { data: done } = await db
-    .from("payment_claims")
-    .update({
-      status: "rejected",
-      reviewed_by: adminId,
-      reviewed_at: new Date().toISOString(),
-      admin_note: note || "Payment not found",
-    })
-    .eq("id", claim.id)
-    .eq("status", "pending")
-    .select("id");
-  if (!done?.length) return { ok: false, message: "This claim has already been reviewed." };
-  await db.from("payments").delete().eq("provider", claim.method).eq("provider_payment_id", claim.id);
-  await audit(FAKE_CLAIM_EVENT, { actorId: adminId, orderId: claim.order_id, detail: { claim: claim.id, method: claim.method, customer: claim.user_id } });
-  notifyOwner("payment_rejected", {
-    order: shortId(claim.order_id),
-    method: manualPayments[claim.method]?.label ?? claim.method,
-    amount: orderAmountText(claim.method, claim.amount),
-    email: await customerEmail(claim.user_id),
-    account: "Blocked from paying orders by Alipay",
-  });
-  refresh(claim.order_id);
-  return { ok: true };
-}
+export async function confirmPaymentClaim(input: unknown): Promise<Result> { return reviewPayment(input, true); }
+export async function rejectPaymentClaim(input: unknown): Promise<Result> { return reviewPayment(input, false); }
 
 /** "All received": closes every listed claim whose report already started. Claims still waiting need their own Confirm. */
 export async function confirmStartedClaims(claimIds: string[]): Promise<{ ok: true; confirmed: number; failed: number } | { ok: false; message: string }> {
@@ -335,21 +165,17 @@ export async function updateOrderStatus(orderId: string, to: string): Promise<Re
     if (!res) return { ok: false, message: "Save the revised text first." };
   }
 
+  if (target === "cancelled") {
+    const { data, error } = await db.rpc("cancel_order_and_release", { p_order: order.id, p_admin: admin.id, p_expected: order.status });
+    if (error || !data) return { ok: false, message: "The order changed. Refresh to check its current status." };
+    refresh(order.id);
+    return { ok: true };
+  }
   const now = new Date().toISOString();
   const patch: Record<string, unknown> = { status: target, updated_at: now };
   if (target === "completed") patch.completed_at = now;
-  if (target === "cancelled") patch.cancelled_at = now;
-
-  const { error } = await db.from("orders").update(patch).eq("id", order.id).eq("status", order.status);
-  if (error) return { ok: false, message: "Update failed. Refresh and try again." };
-  if (target === "cancelled") {
-    // A cancelled order can't be paid: close any claim still waiting for review.
-    await db
-      .from("payment_claims")
-      .update({ status: "rejected", reviewed_by: admin.id, reviewed_at: now, admin_note: "Order cancelled." })
-      .eq("order_id", order.id)
-      .eq("status", "pending");
-  }
+  const { data: updated, error } = await db.from("orders").update(patch).eq("id", order.id).eq("status", order.status).select("id");
+  if (error || !updated?.length) return { ok: false, message: "Update failed. Refresh and try again." };
   await audit("status_changed", { actorId: admin.id, orderId: order.id, detail: { from: order.status, to: target } });
   if (target === "completed") {
     notifyCustomer(order.user_id, "order_completed", { order: shortId(order.id), id: order.id, service: serviceLabels[order.service_type] });

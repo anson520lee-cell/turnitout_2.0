@@ -3,7 +3,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Bitcoin, CreditCard, Lock } from "lucide-react";
-import { startCryptoPayment, startTopupCheckout, submitTopupClaim } from "@/app/actions/credits";
+import { prepareBep20Topup, startCryptoPayment, startTopupCheckout, submitTopupClaim } from "@/app/actions/credits";
 import { Button } from "@/components/ui/button";
 import { FormMessage } from "@/components/ui/field";
 import { WaitingAnimation } from "@/components/ui/waiting";
@@ -53,6 +53,7 @@ export function TopUpPanel({ stripe, reference, initialUsd, initialMethod, crypt
   const [pending, start] = useTransition();
   const [claimPending, setClaimPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [quote, setQuote] = useState<{ usd: number; id: string } | null>(null);
   const [credited, setCredited] = useState(false);
 
   const crypto = tab === "crypto" || (tab !== "card" && isCryptoMethod(tab));
@@ -227,7 +228,15 @@ export function TopUpPanel({ stripe, reference, initialUsd, initialMethod, crypt
           transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
           className="mt-5"
         >
-          {current ? (
+          {directCrypto && (!quote || quote.usd !== usd) ? (
+            <Button disabled={!amountReady || pending} onClick={() => start(async () => {
+              if (usd === null) return;
+              if (preview) { setError("Preview only. Open Billing from your account to prepare a transfer."); return; }
+              const result = await prepareBep20Topup(usd);
+              if (result.ok) { setQuote({ usd, id: result.id }); setError(null); }
+              else setError(result.message);
+            })}>{pending ? "Preparing transfer…" : "Prepare transfer"}</Button>
+          ) : current ? (
             <ManualMethod
               key={`${current.id}-${usd}`}
               method={current}
@@ -237,9 +246,10 @@ export function TopUpPanel({ stripe, reference, initialUsd, initialMethod, crypt
               reference={reference}
               disabled={claimPending || pending || Boolean(problem)}
               onSubmittingChange={setClaimPending}
-              submit={(m, ref) => preview ? Promise.resolve({ ok: false, message: "Preview only. No payment was submitted." }) : submitTopupClaim(usd ?? 0, m, ref)}
+              submit={(m, ref) => preview ? Promise.resolve({ ok: false, message: "Preview only. No payment was submitted." }) : submitTopupClaim(usd ?? 0, m, ref, m === bep20.method ? quote?.id : undefined)}
               onSubmitted={(added) => {
                 track("topup_claim_submitted", { method: current.id });
+                setQuote(null);
                 setCredited(Boolean(added));
                 setSubmitted(true);
                 router.refresh();

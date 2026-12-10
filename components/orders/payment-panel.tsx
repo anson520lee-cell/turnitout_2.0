@@ -181,7 +181,7 @@ export function ManualMethod({
             </FormMessage>
           </div>
         )}
-        <Field label={`After paying: ${method.referenceLabel}`} htmlFor={`payer-${method.id}`} hint={method.id === bep20.method ? "Paste the public transaction hash from your wallet or withdrawal history." : "We use this to find your payment. It is never shown to anyone else."}>
+        <Field label={`After paying: ${method.referenceLabel}`} htmlFor={`payer-${method.id}`} hint={method.id === bep20.method ? "Paste the public transaction hash from your wallet or withdrawal history." : "Authorised staff use this number to match your payment."}>
           <Input
             id={`payer-${method.id}`}
             value={payer}

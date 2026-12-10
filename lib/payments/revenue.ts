@@ -53,7 +53,7 @@ export function revenueTotals(topups: RevenueTopup[], payments: RevenueOrderPaym
     if (p.orderStatus === "cancelled" && !(p.claimStatus === "confirmed" && p.refundedToCredits)) continue;
     if (p.claimStatus === "rejected") continue;
     const cash = p.provider === "usdt_bep20" && typeof p.claimAmount === "number"
-      ? round2(priceUsd(p.claimAmount) * HKD_PER_USD) : orderHkd(p.amount);
+      ? round2(priceUsd(p.claimAmount) * HKD_PER_USD) : orderHkd(p.claimAmount ?? p.amount);
     if (p.claimStatus === "pending") unchecked += cash;
     else orders += cash;
   }

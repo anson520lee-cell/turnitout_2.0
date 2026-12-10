@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Pagination, pageNumber } from "@/components/ui/pagination";
 import { adminActivity, type ActivityKind } from "@/lib/data/admin";
 import { ActivityText } from "@/components/admin/activity-text";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -24,22 +25,16 @@ export default async function AdminActivity({ searchParams }: PageProps<"/admin/
   const level = typeof sp.level === "string" ? sp.level : "";
   const status = typeof sp.status === "string" ? sp.status : "";
   const q = typeof sp.q === "string" ? sp.q.trim().toLowerCase().replace(/^#/, "") : "";
-  const all = await adminActivity(1000);
-  const rows = all.filter(
-    (r) =>
-      (!kind || (kind === "orders" ? r.orderId !== null : r.kind === kind)) &&
-      (!level || r.level === level) &&
-      (!status || r.status === status) &&
-      (!q || (r.email ?? "").toLowerCase().includes(q) || (r.title ?? "").toLowerCase().includes(q) || (r.orderId ?? "").toLowerCase().startsWith(q)),
-  );
-  const count = (k: ActivityKind) => all.filter((r) => r.kind === k).length;
+  const page = pageNumber(sp.page);
+  const size = 50;
+  const { rows, total } = await adminActivity({ q, kind, status, level }, page, size);
   const select = "h-10 rounded-xl border border-[var(--line)] bg-ink-900 px-3 text-[13px] text-fg";
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Activity</h1>
       <p className="mt-2 max-w-3xl text-[13px] text-fg-muted">
         Free reports, paid reports and refinements together, newest first (this page replaces the old Orders and Submissions lists).
-        An order&rsquo;s text can be opened here while it is still kept ({count("free_report") + count("paid_report") + count("refinement")} orders); each view is logged.
+        An order&rsquo;s text can be opened here while it is still kept and each view is logged.
       </p>
       <form className="mt-6 flex flex-wrap gap-2" role="search">
         <label className="sr-only" htmlFor="q">Search</label>
@@ -48,9 +43,9 @@ export default async function AdminActivity({ searchParams }: PageProps<"/admin/
         <select id="kind" name="kind" defaultValue={kind} className={select}>
           <option value="">All types</option>
           <option value="orders">Only orders (all kinds)</option>
-          <option value="free_report">Only free report ({count("free_report")})</option>
-          <option value="paid_report">Only paid report ({count("paid_report")})</option>
-          <option value="refinement">Only refinement ({count("refinement")})</option>
+          <option value="free_report">Only free report</option>
+          <option value="paid_report">Only paid report</option>
+          <option value="refinement">Only refinement</option>
         </select>
         <label className="sr-only" htmlFor="status">Order status</label>
         <select id="status" name="status" defaultValue={status} className={select}>
@@ -66,7 +61,7 @@ export default async function AdminActivity({ searchParams }: PageProps<"/admin/
         </select>
         <button className="h-10 rounded-xl bg-accent px-4 text-[13px] font-medium text-white">Filter</button>
       </form>
-      <p className="mt-4 text-[12.5px] text-fg-subtle">{rows.length} shown of {all.length}</p>
+      <p className="mt-4 text-[12.5px] text-fg-subtle">{rows.length} shown of {total.toLocaleString("en-US")} matching orders</p>
       <div className="mt-2 overflow-x-auto rounded-2xl border border-[var(--line)]">
         <table className="w-full min-w-[1120px] text-left text-[13px]">
           <thead className="bg-white/[0.03] text-[11.5px] uppercase tracking-wide text-fg-subtle">
@@ -120,6 +115,7 @@ export default async function AdminActivity({ searchParams }: PageProps<"/admin/
           </tbody>
         </table>
       </div>
+      <Pagination base="/admin/activity" params={{ q, kind, status, level }} page={page} total={total} size={size} />
     </>
   );
 }

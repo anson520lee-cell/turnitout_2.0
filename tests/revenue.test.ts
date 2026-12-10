@@ -54,3 +54,8 @@ test("an Alipay top-up credited before it was checked is unchecked money, not re
   assert.equal(r.checked, 78);
   assert.equal(r.unchecked, 39);
 });
+
+test("a mixed Alipay receipt counts only the externally paid share", () => {
+  const { orders } = revenueTotals([], [{ provider: "alipay", amount: 800, claimAmount: 500, orderStatus: "completed", claimStatus: "confirmed" }]);
+  assert.equal(orders, orderHkd(500));
+});

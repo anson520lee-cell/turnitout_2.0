@@ -30,7 +30,7 @@ export const faq: FaqItem[] = [
   },
   {
     q: "How do credits work?",
-    a: `Reports can be paid for directly or with credits (8 credits = US$1). The Billing & Credits page shows the available top-up methods. For BEP20 USDT, pay the displayed USD amount in USDT and submit your transaction hash for confirmation. You can also pay a single report this way. For PayPal or Alipay, scan the QR code, send the amount (Alipay is paid in Hong Kong dollars), then enter your PayPal or Alipay transaction ID. Alipay credits are added as soon as you send the number (we check it against our records afterwards). PayPal top-ups are confirmed by hand and added as soon as they are confirmed. Larger top-ups come with bonus credits (see Pricing). Then pay for a report with one click on its order page.`,
+    a: `Reports can be paid for directly or with credits (8 credits = US$1). The Billing & Credits page shows the available top-up methods. For BEP20 USDT, pay the displayed USD amount in USDT and submit your transaction hash for confirmation. You can also pay a single report this way. For PayPal or Alipay, scan the QR code, send the amount (Alipay is paid in Hong Kong dollars), then enter your PayPal or Alipay transaction ID. Eligible Alipay and PayPal top-ups add credits when you submit the transaction ID. Staff check the receipt afterwards. When manual confirmation is required, your balance updates after that check. Larger top-ups come with bonus credits (see Pricing). Then pay for a report with one click on its order page.`,
   },
   {
     q: "Are you affiliated with Turnitin?",
@@ -50,7 +50,7 @@ export const faq: FaqItem[] = [
   },
   {
     q: "What happens to my text after the report?",
-    a: `Your text is kept in our database where only you and authorised staff can see it. ${retentionSentence.source} ${retentionSentence.reports} ${retentionSentence.unpaid} You can ask us to delete them sooner at ${brand.supportEmail}.`,
+    a: `Your text is kept in our database where only you and authorised staff can see it. ${retentionSentence.source} ${retentionSentence.reports} ${retentionSentence.unpaid} You can request deletion at ${brand.supportEmail}.`,
   },
   {
     q: "How long is my text stored?",

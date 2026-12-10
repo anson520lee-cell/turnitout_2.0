@@ -274,7 +274,7 @@ export function RewritePanel({ orderId, result, initial, sourceText, credits, ba
             </Button>
           )}
           {flagged > 60 && <p className="mt-2 text-[12px] text-fg-subtle">The 60 strongest flags are covered; rewrite the rest in your own words.</p>}
-          <p className="mt-2 text-[12px] text-fg-subtle">Made once for this report; with the re-checks it takes a few minutes. Credits are taken only when suggestions are ready; if none can be made, you pay nothing. By starting it you accept that suggestions may change what your sentences say.</p>
+          <p className="mt-2 text-[12px] text-fg-subtle">Made once for this report; with the re-checks it takes a few minutes. Credits are reserved while we write and returned if no suggestions are delivered. By starting it you accept that suggestions may change what your sentences say.</p>
         </div>
       )}
 
@@ -426,7 +426,7 @@ export function RewriteDemo() {
         <Badge tone="info">Add-on · 3× the report&rsquo;s price</Badge>
       </div>
       <p className="mt-1.5 text-[13px] leading-relaxed text-fg-muted">
-        After a finished report, you can ask for a rewrite of each flagged sentence, made to bring the AI score down and re-checked by the same detector. You choose, sentence by sentence. Credits are taken only when suggestions are ready.
+        After a finished report, you can ask for a rewrite of each flagged sentence, made to bring the AI score down and re-checked by the same detector. You choose, sentence by sentence. We reserve the credits when you start and return them if no suggestions are delivered.
       </p>
       <Disclaimer />
       <div className="mt-4 rounded-xl border border-[var(--line)] bg-ink-900/40 p-4">

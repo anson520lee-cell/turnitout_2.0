@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { adminMetrics, adminOrders } from "@/lib/data/admin";
 import { OrdersTable } from "@/components/admin/orders-table";
+import { retryTopupRecovery } from "@/app/actions/admin-credits";
 import { TopupReview, type PendingTopup } from "@/components/admin/topup-review";
 import { AllReceivedButton, ClaimQuickReview } from "@/components/admin/payment-claims";
 import { PaymentAlert } from "@/components/admin/payment-alert";
@@ -46,7 +47,8 @@ async function pendingTopups(added = false): Promise<PendingTopup[]> {
 export default async function AdminHome() {
   // stablecoin top-ups that have since settled on chain are credited before the lists are read
   await recheckStableTopups().catch(() => 0);
-  const [m, orders, topupRows, addedTopupRows] = await Promise.all([adminMetrics(), adminOrders(200), pendingTopups(), pendingTopups(true)]);
+  const [m, orders, topupRows, addedTopupRows] = await Promise.all([adminMetrics(), adminOrders(), pendingTopups(), pendingTopups(true)]);
+  const { data: recoveries } = await createAdminClient().from("credit_topups").select("id,amount,recovery_remaining").gt("recovery_remaining", 0).order("created_at").limit(100);
   const queue = orders.filter((o) => ACTIVE_STATUSES.includes(o.status)).reverse(); // oldest first
   // Customers waiting on us to find their Alipay / PayMe / bank payment come first.
   const toVerify = orders
@@ -107,7 +109,7 @@ export default async function AdminHome() {
             Payments to verify <span className="text-fg-subtle">· oldest first</span>
           </h2>
           <p className="mt-1 text-[12.5px] text-fg-muted">
-            These orders wait for you (the report didn&rsquo;t start by itself, for example because starting it failed). Open your AlipayHK transaction records, find the transaction number, and check the amount is exactly what is shown here. Nothing is made for the customer until you press Confirm; if the money is missing or less, press Reject.
+            These orders wait for you (the report didn&rsquo;t start by itself, for example because starting it failed). Check the payment in the account and network named on its card, match the receipt to the customer, and verify the exact amount. Nothing is made for the customer until you press Confirm; if the money is missing or less, press Reject.
           </p>
           <ul className="mt-4 grid gap-3 md:grid-cols-2">
             {toVerify.map((o) => {
@@ -144,6 +146,13 @@ export default async function AdminHome() {
           </ul>
         </>
       )}
+      {Boolean(recoveries?.length) && <section className="mt-8">
+        <h2 className="font-semibold">Outstanding credit recoveries</h2>
+        {recoveries?.map((row) => <form key={row.id} action={retryTopupRecovery.bind(null, row.id, crypto.randomUUID())} className="mt-2 flex gap-3 text-sm">
+          <span>Top-up #{row.id.slice(0, 8)} · {row.recovery_remaining} of {row.amount} credits outstanding</span>
+          <button type="submit" className="text-accent underline">Retry recovery</button>
+        </form>)}
+      </section>}
       {addedTopupRows.length > 0 && (
         <>
           <h2 className="mt-10 text-[16px] font-semibold">

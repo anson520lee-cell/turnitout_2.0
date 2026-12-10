@@ -1,12 +1,12 @@
 import Link from "next/link";
-import type { AdminOrder } from "@/lib/data/admin";
+import type { adminOrders } from "@/lib/data/admin";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { serviceLabels } from "@/config/services";
 import { formatCredits } from "@/config/pricing";
 import { formatDateTime, shortId } from "@/lib/utils";
 
-export function OrdersTable({ orders }: { orders: AdminOrder[] }) {
+export function OrdersTable({ orders }: { orders: Awaited<ReturnType<typeof adminOrders>> }) {
   if (!orders.length) return <p className="rounded-xl border border-dashed border-[var(--line-strong)] p-8 text-center text-[13px] text-fg-muted">No orders match.</p>;
   return (
     <div className="overflow-x-auto rounded-2xl border border-[var(--line)]">

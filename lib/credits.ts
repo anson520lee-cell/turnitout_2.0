@@ -34,33 +34,35 @@ export interface CreditTopup {
 }
 
 /** Current balance in credits. 0 when the account has never had credits (or the table is unreachable). */
-export const getCreditBalance = cache(async (): Promise<number> => {
+export const getCreditBalance = cache(async (userId: string): Promise<number> => {
   try {
     const supabase = await createClient();
-    const { data } = await supabase.from("credit_accounts").select("balance").maybeSingle<{ balance: number }>();
+    const { data } = await supabase.from("credit_accounts").select("balance").eq("user_id", userId).maybeSingle<{ balance: number }>();
     return data?.balance ?? 0;
   } catch {
     return 0;
   }
 });
 
-export async function listCreditTransactions(limit = 30): Promise<CreditTransaction[]> {
+export async function listCreditTransactions(userId: string, limit = 30): Promise<CreditTransaction[]> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("credit_transactions")
     .select("id,delta,balance_after,kind,order_id,note,created_at")
+    .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(limit);
   return (data ?? []) as CreditTransaction[];
 }
 
-export async function listCreditTopups(limit = 20): Promise<CreditTopup[]> {
+export async function listCreditTopups(userId: string, limit = 20): Promise<CreditTopup[]> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("credit_topups")
     .select("id,usd,amount,method,status,payer_reference,admin_note,created_at,confirmed_at")
     // Attempts that were cancelled or expired without a payment are noise to the customer; the row stays for our records.
     .neq("status", "cancelled")
+    .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(limit);
   return (data ?? []) as CreditTopup[];

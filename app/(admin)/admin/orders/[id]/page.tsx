@@ -19,12 +19,14 @@ import {
   WordCountForm,
 } from "@/components/admin/order-controls";
 import { PaymentClaims } from "@/components/admin/payment-claims";
-import { SourceText } from "@/components/admin/source-text";
+import { ActivityText } from "@/components/admin/activity-text";
+import { audit } from "@/lib/audit";
+import { assertAdmin } from "@/lib/auth/session";
 import { ModelDraftStatus } from "@/components/admin/model-draft";
 import { latestDraft, localModelEnabled, workerStatus } from "@/lib/local-model/jobs";
 import { isScreening } from "@/lib/orders/status";
 import { serviceLabels } from "@/config/services";
-import { billableChars, formatCredits } from "@/config/pricing";
+import { formatCredits } from "@/config/pricing";
 import { paymentMethodLabel, paymentReference } from "@/config/payments";
 import { formatBytes, formatDateTime, shortId } from "@/lib/utils";
 
@@ -48,6 +50,10 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
   // Credits taken from the customer's balance before Alipay, for a payment still being checked.
   const held = claims.some((c) => c.status === "pending") ? await creditsHeldFor(order.id) : 0;
   const screeningOrder = isScreening(order.service_type);
+  if (!screeningOrder && (order.source_text || refinement?.revised_text)) {
+    const admin = await assertAdmin();
+    await audit("admin_opened_refinement", { actorId: admin.id, orderId: order.id, required: true });
+  }
   const closed = order.status === "completed" || order.status === "cancelled";
   const succeeded = payments.filter((p) => p.status === "succeeded");
   const paid = succeeded[0];
@@ -85,7 +91,7 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
               <Row k="Service" v={serviceLabels[order.service_type]} />
               {file && <Row k="Filename" v={`${file.file_name} (${formatBytes(file.file_size)})${file.verified ? "" : " · not verified"}`} />}
               <Row k="Word count" v={<WordCountForm orderId={order.id} value={order.word_count} />} />
-              {order.source_text && <Row k="Characters" v={billableChars(order.source_text).toLocaleString("en-HK")} />}
+              {order.has_source && <Row k="Characters" v={order.characters?.toLocaleString("en-HK") ?? "—"} />}
               <Row k="Submitted" v={formatDateTime(order.created_at)} />
               <Row k="Price" v={formatCredits(order.price)} />
               <Row k="Pay reference" v={<span className="font-mono">{paymentReference(order.id)}</span>} />
@@ -150,8 +156,8 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
                 Pasted by the customer{order.word_count ? ` · ${order.word_count.toLocaleString("en-HK")} words` : ""}.{auto ? "" : " Screen it with repository storage off."}
               </p>
               <div className="mt-3">
-                {order.source_text ? (
-                  <SourceText text={order.source_text} fileBase={`order-${shortId(order.id)}`} />
+                {order.has_source ? (
+                  <ActivityText orderId={order.id} fileBase={`order-${shortId(order.id)}`} />
                 ) : (
                   <p className="text-[12.5px] text-fg-subtle">
                     {order.source_deleted_at ? `Deleted ${formatDateTime(order.source_deleted_at)} (retention policy).` : "No text on this order."}

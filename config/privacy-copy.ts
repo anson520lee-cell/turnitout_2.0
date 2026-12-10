@@ -14,7 +14,7 @@ export const savedReportNote = `${whoCanSee} Deleted ${retention.savedReportDays
 
 export const retentionSentence = {
   /** Pasted text and uploaded documents of an order. */
-  source: `Submitted text and uploaded documents are deleted ${retention.sourceDocumentDays} days after an order completes or is cancelled.`,
-  reports: `Reports are deleted ${retention.reportDays} days after completion.`,
-  unpaid: `Unpaid orders are cancelled, and their text deleted, after ${retention.unpaidOrderDays} days.`,
+  source: "We keep the submitted text and files after an order closes. You can ask support to delete them at any time.",
+  reports: `Reports include the text of every reviewed sentence and are kept for ${retention.reportDays} days after completion.`,
+  unpaid: `Unpaid orders with no reported payment are cancelled after ${retention.unpaidOrderDays} days. Their text is cleared and uploaded files are queued for removal.`,
 } as const;

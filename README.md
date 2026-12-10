@@ -50,7 +50,7 @@ Supabase: Auth · Postgres (RLS) · private Storage
 | `app/actions/` | Server actions: orders, admin, account. |
 | `app/api/files/[kind]/[orderId]` | Access-checked 60-second signed URLs for source files and reports. |
 | `app/api/stripe/webhook` | Marks card orders paid (signature- and amount-checked). Manual payments are confirmed by an admin; see [Payments](#payments). |
-| `app/api/cron/retention` | Scheduled deletion of old documents and reports. |
+| `app/api/cron/retention` | Expires abandoned unpaid orders, reports and temporary counters. |
 | `supabase/migrations/0001_init.sql` | Tables, constraints, indexes, RLS, storage buckets and policies. |
 | `lib/local-model/`, `app/api/model-worker/`, `tools/local-model-worker/` | Optional local writing model: job queue, worker API and the worker program. See [Local writing model](#local-writing-model). |
 
@@ -80,7 +80,7 @@ See `.env.example`. `SUPABASE_SERVICE_ROLE_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WE
 ### Supabase
 
 1. Create a project. Copy the URL, anon key and service role key into `.env.local`.
-2. Apply the schema: `supabase db push` (with the Supabase CLI linked), or paste the whole of `supabase/setup.sql` (all four migrations in order) into the SQL editor and run it once. Step-by-step: `docs/SUPABASE_SETUP.md`. This creates the private `documents` and `reports` buckets with size and MIME limits.
+2. Apply all versioned migrations with the Supabase CLI using `supabase db push` on a linked project. Configure the background runner as described in `docs/SUPABASE_SETUP.md`.
 3. **Auth → URL configuration**: set Site URL to your app URL and add `<app-url>/auth/callback` to redirect URLs.
 4. Optional Google sign-in: enable the Google provider, then set `NEXT_PUBLIC_ENABLE_GOOGLE_AUTH=true`.
 5. Make yourself an admin (SQL editor):
@@ -107,9 +107,9 @@ npx tsc --noEmit # typecheck (run `npx next typegen` first on a fresh clone)
 npm run build    # production build
 ```
 
-### Deployment (Vercel)
+### Deployment (Cloudflare Workers and Vercel)
 
-Set all env vars in the project, deploy, point the Stripe webhook at the production URL, and set `CRON_SECRET`. `vercel.json` schedules `/api/cron/retention` daily (Vercel sends `Authorization: Bearer $CRON_SECRET`).
+Production uses the Cloudflare Worker defined in `wrangler.jsonc`. Its daily Cron Trigger calls the retention route with the Worker secret `CRON_SECRET`. Admin Settings displays the latest successful run. For a Vercel deployment, set environment variables and the Stripe webhook for that environment, including `CRON_SECRET`. `vercel.json` schedules `/api/cron/retention` daily (Vercel sends `Authorization: Bearer $CRON_SECRET`).
 
 ---
 
@@ -138,7 +138,7 @@ Manual methods are confirmed by a person:
    - **Confirm payment received**: records the payment through the same `markOrderPaid` path as Stripe (provider = the method, id = the claim id) and queues the order.
    - **Reject** (optional note, shown to the customer): the order stays unpaid and the customer can submit again.
 
-**Alipay orders start first and are checked later** (`lib/payments/pay-first.ts`): when a customer pays one order by Alipay, `submitPaymentClaim` marks the order paid straight away and the report starts; the claim stays `pending` and appears in **Admin → Overview → Alipay payments to check later**, with **Received**, **Not received** and **All received**. There is no limit on how many unchecked payments an account has and no check on the shape of the transaction number; **Not received** marks the account (audit event `payment_claim_fake`) so it can't pay orders by Alipay again; the report is not taken back and its payment row is removed. If such a report fails before the check, only the credits used first are refunded; the Alipay part is refunded as credits when the payment is marked Received. Credit top-ups by Alipay and PayPal (and PayMe / bank transfer if enabled) add the credits at once, with any number of unchecked top-ups, and appear under **Top-ups to check** on the admin home: **Received** closes them, **Not received** takes the remaining credits back and marks the account (`payment_claim_fake`) so its next top-ups wait for a manual Confirm. Reports are moved forward by the customer's open order page; one nobody is watching (page closed, or confirmed hours later) is finished by the every-minute background runner (`app/api/cron/chunk-queue`, `lib/auto-report/sweep.ts`).
+**Alipay orders start first and are checked later** (`lib/payments/pay-first.ts`): when a customer pays one order by Alipay, `submitPaymentClaim` marks the order paid straight away and the report starts; the claim stays `pending` and appears in **Admin → Overview → Alipay payments to check later**, with **Received**, **Not received** and **All received**. There is no limit on how many unchecked payments an account has and no check on the shape of the transaction number; **Not received** marks the account (audit event `payment_claim_fake`) so it can't pay orders by Alipay again; the report is not taken back and its payment entry is marked void. If such a report fails before the check, only the credits used first are refunded; the Alipay part is refunded as credits when the payment is marked Received. Credit top-ups by Alipay and PayPal (and PayMe / bank transfer if enabled) add the credits at once, with any number of unchecked top-ups, and appear under **Top-ups to check** on the admin home: **Received** closes them, **Not received** takes the remaining credits back and marks the account (`payment_claim_fake`) so its next top-ups wait for a manual Confirm. Reports are moved forward by the customer's open order page; one nobody is watching (page closed, or confirmed hours later) is finished by the every-minute background runner (`app/api/cron/chunk-queue`, `lib/auto-report/sweep.ts`).
 
 Customers can never mark an order paid except through that Alipay pay-first path, which is limited as above; otherwise only a verified Stripe webhook or an admin confirming a claim can. Refunds happen outside the app.
 
@@ -183,7 +183,7 @@ The owner's own model, served by Open WebUI on the owner's computer, can write f
 
 - **Pull, not push.** `tools/local-model-worker/worker.mjs` (Node 18+, no packages) polls `POST /api/model-worker/next` and reports to `POST /api/model-worker/jobs/[id]`, authenticated with `Authorization: Bearer $MODEL_WORKER_SECRET` (constant-time check). The owner's computer only makes outgoing requests. Each poll is a heartbeat (`model_worker.last_seen_at`).
 - **Queue:** migration `0003`. `claim_model_job` hands out one job at a time (`for update skip locked`), scan feedback first, and requeues a draft whose worker stopped reporting progress for 20 minutes (up to three tries). Service role only.
-- **Refinement drafts** are queued when an order is paid (`markOrderPaid`) or from the admin order page. The worker reads the text from the order at claim time (it is never copied into the job), writes it in chunks of `CHUNK_CHARS`, and between chunks answers waiting scan feedback. The admin loads the draft into the revision editor and reviews it; the customer sees only what the admin saves and releases. Drafts are deleted with the order's text by the retention cron.
+- **Refinement drafts** are queued when an order is paid (`markOrderPaid`) or from the admin order page. The worker reads the text from the order at claim time (it is never copied into the job), writes it in chunks of `CHUNK_CHARS`, and between chunks answers waiting scan feedback. The admin loads the draft into the revision editor and reviews it; the customer sees only what the admin saves and releases. Finished revision payloads follow the report retention period.
 - **Prompts** live in `lib/local-model/prompts.ts`, not in the worker, so the rules ship with the site: clarity, grammar and flow only; keep meaning, citations and voice; nothing about AI detection or evading it.
 - The privacy page says the model runs on equipment the operator controls and text doesn't go to an outside AI provider. That's only true if `OPENWEBUI_MODEL` is a local model; change the page before using a cloud model.
 
@@ -209,7 +209,7 @@ The old free scan (removed) left some tables behind: `scan_results`, `scan_usage
 
 - Private buckets; no public URLs; users have no direct storage policy. Everything goes through server-checked signed URLs.
 - The free-report network counts keep only a salted hash of the visitor's network address.
-- Source documents and refinement text are deleted `retention.sourceDocumentDays` (14) days after an order closes; reports after `retention.reportDays` (90). This depends on the cron job running with `CRON_SECRET` set; the admin Settings page shows whether it is.
+- Completed and cancelled orders keep the original manuscript and uploaded source document unless removal is requested. Reports expire 90 days after delivery. Abandoned unpaid orders without recorded payment expire after 7 days. The policy change preserves records already overdue at activation. Admin Settings shows the most recent successful retention run.
 - Analytics hooks (`lib/analytics.ts`) carry ids and enums only, never document content. No provider is wired yet.
 
 ## Security notes

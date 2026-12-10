@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { signedUrl } from "@/lib/storage/files";
 import { uuid } from "@/lib/validation/schemas";
 import { uploads } from "@/config/app";
+import { reportExpired } from "@/lib/orders/report-availability";
 import { audit } from "@/lib/audit";
 
 /**
@@ -26,7 +27,7 @@ export async function GET(
   const db = createAdminClient();
   const { data: order } = await db
     .from("orders")
-    .select("id,user_id,status")
+    .select("id,user_id,status,source_cleanup_requested_at,source_deleted_at,completed_at,report_expired_at")
     .eq("id", orderId)
     .maybeSingle();
   if (!order) return new NextResponse("Not found", { status: 404 });
@@ -35,6 +36,7 @@ export async function GET(
 
   if (kind === "source") {
     if (!isAdmin) return new NextResponse("Forbidden", { status: 403 });
+    if (order.source_cleanup_requested_at || order.source_deleted_at) return new NextResponse("File removed", { status: 410 });
     const { data: file } = await db
       .from("order_files")
       .select("storage_path,file_name")
@@ -43,12 +45,13 @@ export async function GET(
     if (!file) return new NextResponse("File unavailable", { status: 404 });
     const url = await signedUrl(uploads.documentsBucket, file.storage_path, { download: download ? file.file_name : false });
     if (!url) return new NextResponse("File unavailable (it may have been deleted under the retention policy)", { status: 410 });
-    await audit("source_downloaded", { actorId: user.id, orderId: order.id });
+    await audit("source_downloaded", { actorId: user.id, orderId: order.id, required: true });
     return NextResponse.redirect(url);
   }
 
   const owns = order.user_id === user.id && order.status === "completed";
   if (!owns && !isAdmin) return new NextResponse("Not found", { status: 404 });
+  if (reportExpired(order)) return new NextResponse("Report expired", { status: 410 });
   const { data: res } = await db
     .from("screening_results")
     .select("report_storage_path,report_file_name")
@@ -59,6 +62,6 @@ export async function GET(
     download: download ? res.report_file_name ?? "report" : false,
   });
   if (!url) return new NextResponse("Report unavailable", { status: 410 });
-  await audit(download ? "report_downloaded" : "report_opened", { actorId: user.id, orderId: order.id });
+  await audit(download ? "report_downloaded" : "report_opened", { actorId: user.id, orderId: order.id, required: true });
   return NextResponse.redirect(url);
 }

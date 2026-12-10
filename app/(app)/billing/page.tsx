@@ -33,10 +33,10 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const supabase = await createClient();
   const [sp, balance, topups, txs, { data: cryptoRows }] = await Promise.all([
     searchParams,
-    getCreditBalance(),
-    listCreditTopups(),
-    listCreditTransactions(),
-    supabase.from("crypto_payments").select("id,topup_id,status").order("created_at", { ascending: false }).limit(50),
+    getCreditBalance(user.id),
+    listCreditTopups(user.id),
+    listCreditTransactions(user.id),
+    supabase.from("crypto_payments").select("id,topup_id,status").eq("user_id", user.id).order("created_at", { ascending: false }).limit(50),
   ]);
   const cryptoByTopup = new Map((cryptoRows ?? []).map((r) => [r.topup_id as string, r.id as string]));
   const need = Number(Array.isArray(sp.need) ? sp.need[0] : sp.need);
