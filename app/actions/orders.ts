@@ -141,7 +141,10 @@ export async function createScreeningTextOrder(input: unknown): Promise<{ ok: tr
   }
   if (error || !order) return { ok: false, message: "We couldn't create your report request. Please try again." };
 
-  await audit("order_created", { actorId: user.id, orderId: order.id, detail: { service: reportService, words, chars, source: "paste" } });
+  await audit("order_created", {
+    actorId: user.id, orderId: order.id,
+    detail: { service: reportService, words, chars, source: "paste", entry: parsed.data.entry },
+  });
   if (isAdminUser(user)) {
     await freeAdminPay({ id: order.id, price, currency });
     revalidatePath("/orders");
@@ -224,7 +227,10 @@ export async function createFreeReportOrder(input: unknown): Promise<{ ok: true;
     await db.rpc("cancel_unpaid_for_cleanup", { p_order: order.id, p_actor: user.id });
     return { ok: false, message: "We couldn't start your free report. Your allowance was not used; please try again." };
   }
-  await audit("order_created", { actorId: user.id, orderId: order.id, detail: { service: reportService, words, chars, source: "paste", free: true } });
+  await audit("order_created", {
+    actorId: user.id, orderId: order.id,
+    detail: { service: reportService, words, chars, source: "paste", free: true, entry: parsed.data.entry },
+  });
   revalidatePath("/orders");
   return { ok: true, orderId: order.id };
 }

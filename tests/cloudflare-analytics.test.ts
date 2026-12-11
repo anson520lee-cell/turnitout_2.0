@@ -10,6 +10,14 @@ test("analytics groups report pages and keeps only known event properties", () =
   assert.deepEqual(point, { indexes: ["report_downloaded"], blobs: ["report_downloaded", "/orders/:id", "", "alipay", "", "false", ""] });
 });
 
+test("dashboard credit attribution excludes balances and draft text", () => {
+  const point = analyticsPoint({
+    name: "order_created", path: "/dashboard", service: "combined_screening", from: "dashboard_credits",
+    credits: 8, text: "private draft",
+  });
+  assert.deepEqual(point?.blobs, ["order_created", "/dashboard", "combined_screening", "", "dashboard_credits", "", ""]);
+});
+
 test("analytics rejects unknown events, query strings and private path segments", () => {
   assert.equal(analyticsPoint({ name: "unexpected", path: "/" }), null);
   assert.equal(analyticsPoint({ name: "page_view", path: "/login?email=reader@example.com" }), null);
