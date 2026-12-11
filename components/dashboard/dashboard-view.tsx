@@ -7,14 +7,17 @@ import { DailyReportCard, type DailyReportStatus } from "@/components/orders/dai
 import type { OrderSummary } from "@/types/domain";
 import { ACTIVE_STATUSES, isScreening } from "@/lib/orders/status";
 import { reportFromLabel } from "@/config/services";
+import { freeReport } from "@/config/app";
+import { reportCharacterCapacity } from "@/config/pricing";
+import { CreditCapacity } from "./credit-capacity";
 
 /**
  * The signed-in overview. Takes plain data so the real page and the design preview render the same thing.
- * Figures sit on hairlines (no boxes), the next action is one ruled row, and the recent orders are an indexed list.
  */
 export function DashboardView({
   email,
   displayName,
+  credits,
   dailyReport,
   orders,
   pendingClaims,
@@ -25,6 +28,7 @@ export function DashboardView({
 }: {
   email: string;
   displayName: string | null;
+  credits: number;
   /** The daily free report allowance; the card is left out when not given. */
   dailyReport?: DailyReportStatus;
   orders: OrderSummary[];
@@ -42,6 +46,9 @@ export function DashboardView({
     confirming: orders.filter(o => o.status === "awaiting_payment" && pendingClaims.has(o.id)).length,
   };
   const name = displayName || email.split("@")[0];
+  const allowance = dailyReport?.mode === "account" && dailyReport.remaining > 0 ? freeReport.maxChars : 0;
+  const unlimited = dailyReport?.mode === "account" && dailyReport.unlimited;
+  const capacity = credits > 0 && !unlimited ? reportCharacterCapacity(credits, allowance) : 0;
 
   return (
     <>
@@ -79,16 +86,22 @@ export function DashboardView({
         </div>
       </dl>
 
+      {capacity > 0 && (
+        <CreditCapacity credits={credits} capacity={capacity} allowance={allowance} preview={preview} />
+      )}
+
       {dailyReport && <DailyReportCard status={dailyReport} paidHref={`${reportHref}#paid-report`} preview={preview} pass className="mt-6" />}
 
-      <Link href={reportHref} prefetch data-press className="app-go group mt-6">
-        <span className="app-go-k">Next</span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-medium text-fg">Get a report</span>
-          <span className="block text-[12.5px] text-fg-subtle">AI-writing risk, sentence by sentence · {reportFromLabel}</span>
-        </span>
-        <ArrowRight className="app-go-arrow size-4" aria-hidden />
-      </Link>
+      {capacity === 0 && (
+        <Link href={reportHref} prefetch data-press className="app-go group mt-6">
+          <span className="app-go-k">Next</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-medium text-fg">Get a report</span>
+            <span className="block text-[12.5px] text-fg-subtle">AI-writing risk, sentence by sentence · {reportFromLabel}</span>
+          </span>
+          <ArrowRight className="app-go-arrow size-4" aria-hidden />
+        </Link>
+      )}
 
       <section className="mt-10" aria-labelledby="recent-orders">
         <div className="app-section-head">

@@ -77,6 +77,19 @@ export function reportPrice(chars: number, freeChars = 0): number {
   return Math.max(freeChars > 0 ? 0 : reportPricing.minimum, blocks * reportPricing.perBlock);
 }
 
+/** Longest single report covered by the balance, including the flat part of each price tier. */
+export function reportCharacterCapacity(credits: number, freeChars = 0): number {
+  let low = 0;
+  let high: number = reportPricing.maxChars;
+  // Use the same quote as checkout so changes to the tiers or minimum also apply here.
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (toCredits(reportPrice(mid, freeChars)) <= credits) low = mid;
+    else high = mid - 1;
+  }
+  return low >= reportPricing.minChars ? low : 0;
+}
+
 /**
  * Writing Refinement, the add-on after a report: suggested rewrites of the sentences the report flagged. Jordan
  * (2026-10-26): price it as the same multiple of the report's price as its cost is of the report's cost. Estimated

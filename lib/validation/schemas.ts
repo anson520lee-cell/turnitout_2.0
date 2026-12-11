@@ -17,8 +17,11 @@ export const screeningOrderInput = z.object({
   integrity: z.literal(true, { message: "Please confirm you are authorised to submit this document." }),
 });
 
-/** Report request: the pasted text only. Price and title are set by the server. */
+/** Optional attribution for the existing order audit. Price and title are set by the server. */
+const reportEntry = z.literal("dashboard_credits").optional();
+
 export const screeningTextOrderInput = z.object({
+  entry: reportEntry,
   useDailyAllowance: z.boolean().optional(),
   text: z
     .string()
@@ -30,8 +33,9 @@ export const screeningTextOrderInput = z.object({
     }),
 });
 
-/** Daily free report: the pasted text only; the server sets title and price (0). */
+/** Daily free report: the server sets title and price (0). */
 export const freeReportOrderInput = z.object({
+  entry: reportEntry,
   text: z
     .string()
     .max(maxPasteChars, "That text is too long for the daily free report.")

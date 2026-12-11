@@ -42,7 +42,7 @@ export function analyticsPoint(input: unknown) {
     blobs: [event.name, path,
       permitted(event.service, ["combined_screening", "daily_free_report"]),
       permitted(event.method, ["alipay", "paypal", "payme", "bank_transfer", "usdt", "usdc", "bitcoin", "usdt_bep20"]),
-      permitted(event.from, ["request_page", "free_length_choice"]),
+      permitted(event.from, ["request_page", "free_length_choice", "dashboard_credits"]),
       typeof event.guest === "boolean" ? String(event.guest) : "",
       permitted(event.coin, ["btc", "usdttrc20", "usdtsol", "usdcerc20", "usdcbase"]),
     ],
